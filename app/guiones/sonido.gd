@@ -12,7 +12,8 @@ func _ready() -> void:
 	for n in [
 		"recoge", "moneda", "mejora", "descubre", "lleno",
 		"paso", "empuja", "placa", "sala", "pixel", "cuac",
-		"chapoteo", "corte", "rescate", "sonar", "herramienta"
+		"chapoteo", "corte", "rescate", "sonar", "herramienta",
+		"secreto", "historia", "aspiradora"
 	]:
 		fx[n] = load("res://sonidos/%s.wav" % n)
 	for i in 8:

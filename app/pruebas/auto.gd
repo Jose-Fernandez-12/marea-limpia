@@ -188,8 +188,8 @@ func s_mecanica() -> void:
 	for q in w.basura:
 		tipos[q.tipo] = 1; ids[q.id] = 1; var ay := w.altura(q.p.x, q.p.z)
 		if -q.p.y > 86 or q.p.y < ay - .1 or w.en_roca(q.p, .2) or Vector2(q.p.x, q.p.z).length() > Datos.LIMITE: mal.append([q.id, q.p])
-	ver("basura abundante y con id único", w.basura.size() > 550 and ids.size() == w.basura.size(), [w.basura.size(), w.montones.size()]); ver("los 12 tipos de basura aparecen", tipos.size() == 12, tipos.size()); ver("toda la basura está al alcance", mal.is_empty(), mal.slice(0, 6))
-	var pz := w.progreso_zonas(); ver("cada zona tiene su basura completa", pz.all(func(z): var d: Dictionary = Datos.de(Datos.ZONAS, z.id); return z.total == d.basura[0] + d.basura[1] + d.basura[2] + d.montones), pz.map(func(z): return z.total))
+	ver("basura abundante y con id único", w.basura.size() > 550 and ids.size() == w.basura.size(), [w.basura.size(), w.montones.size()]); ver("los %d tipos de basura aparecen" % Datos.BASURA.size(), tipos.size() == Datos.BASURA.size() and Datos.BASURA.size() == 20, tipos.size()); ver("toda la basura está al alcance", mal.is_empty(), mal.slice(0, 6))
+	var pz := w.progreso_zonas(); ver("cada zona tiene su basura completa", pz.all(func(z): var d: Dictionary = Datos.de(Datos.ZONAS, z.id); return z.total == d.basura[0] + d.basura[1] + d.basura[2] + d.montones + d.get("extra", 0)), pz.map(func(z): return z.total))
 	for m in w.monumentos: var p: Vector3 = m.p + m.frente * 4.0; ver("se puede llegar al guardián " + m.id, w.saca_de_roca(p, .95).distance_to(p) < .6 and p.y > w.altura(p.x, p.z), p)
 	for m in w.mensajes: ver("mensaje %d a la vista" % m.i, not w.en_roca(m.p, .6) and m.p.length() < Datos.LIMITE, m.p) if w.en_roca(m.p, .6) else null
 	# Nadar con el dedo
@@ -234,7 +234,7 @@ func s_mecanica() -> void:
 	# Botón atrás de Android y partidas viejas
 	j._notification(NOTIFICATION_WM_GO_BACK_REQUEST); ver("atrás abre la bitácora", j.modo == "panel"); await seg(.4); j._notification(NOTIFICATION_WM_GO_BACK_REQUEST); ver("atrás la cierra", j.modo == "juego", j.modo)
 	for v in [{"v": 1, "monedas": 77, "basura": [0, 1, 2], "traje": 1, "mural": true}, {"v": 2, "monedas": 50, "valor": 7, "basura": [1, 2], "traje": 2, "bolsa": 1, "herramientas": ["cuchillo", "sonar"], "rescates": ["rescate_tortuga", "rescate_medusa"], "criaturas": ["payaso", "tortuga"], "retos": ["limpia_20", "inventado"], "mural": true, "pato": true, "salio_mar": true, "pos": [90, -10, 80, 0]}, {"v": 3, "monedas": 40, "basura": [3, 4], "traje": 1, "herramientas": ["cuchillo"], "rescates": ["rescate_guardian", "rescate_delfin"], "criaturas": ["payaso"], "retos": [], "zonas_ocultas": ["cueva_cristal"], "historia": {"cueva_cristal": {"paso": 2, "bitacora": true, "eco": false}}, "genero": "mujer", "herramienta_activa": "cuchillo", "salio_mar": true, "mural": false, "pos": [-78, -9, -66, 0]}]:
-		var f := FileAccess.open(j.ARCHIVO, FileAccess.WRITE); f.store_string(JSON.stringify(v)); f.close(); j.cargar(); ver("migra una partida v%d" % v.v, j.est.v == 4 and j.est.monedas == v.monedas + v.get("valor", 0) and j.est.traje == v.traje and j.est.monumentos == (["tortuga"] if v.mural else []) and j.est.basura.is_empty() and j.est.herramientas == v.get("herramientas", []), [j.est.monedas, j.est.rescates, j.est.retos, j.est.herramientas]); j._restaurar()
+		var f := FileAccess.open(j.ARCHIVO, FileAccess.WRITE); f.store_string(JSON.stringify(v)); f.close(); j.cargar(); ver("migra una partida v%d" % v.v, j.est.v == 4 and j.est.monedas == v.monedas + v.get("valor", 0) and j.est.traje == v.traje and j.est.monumentos == (["tortuga"] if v.mural else []) and j.est.basura.is_empty() and j.est.herramientas == v.get("herramientas", []) and j.est.genero == v.get("genero", "hombre"), [j.est.genero, j.est.monedas, j.est.rescates, j.est.retos, j.est.herramientas]); j._restaurar()
 	for s in Datos.MONUMENTOS + [Datos.MAQUINITA]: for k in s.salas.size(): ver("sala %s %d con pista" % [s.id, k], s.salas[k].pista != "") if s.salas[k].pista == "" else null
 func s_criaturas() -> void: # las 23 especies vuelven, se pueden ver y se descubren
 	await entrar(); var w: Mundo = j.mundo
@@ -320,4 +320,61 @@ func s_integracion() -> void:
 		ver("%s se ve en la mano" % k, j.herr[k].visible and j.herr[k].is_visible_in_tree() and j.herr[k].global_position.distance_to(j.mano.global_position) < .2)
 		await _retrato_buzo("i05_herramienta_" + k, true); while not j.uso.is_empty(): await get_tree().process_frame
 		await seg(.5)
-	set_meta("conserva", false)
+	await _zonas_ocultas()
+func espera_charla(f: Callable, seg_max: float) -> bool: # espera, pasando los diálogos de la historia principal que salgan
+	var t0 := Time.get_ticks_msec()
+	while not f.call():
+		if Time.get_ticks_msec() - t0 > seg_max * 1000: return false
+		if j.modo == "charla" and not f.call(): j._sig_linea()
+		await get_tree().process_frame
+	return true
+func _cap_inicio(c: int) -> int:
+	for i in Datos.HISTORIA.size(): if Datos.HISTORIA[i].cap == c: return i
+	return Datos.HISTORIA.size()
+func _foto_zona(n: String, o: Dictionary) -> void:
+	var d: Dictionary = o.d; var f := Vector3(sin(d.giro), 0, cos(d.giro)); var obj: Vector3 = o.p + Vector3(0, 3.0, 0)
+	var off := (f * 13.0 + f.cross(Vector3.UP) * 7.0 + Vector3(0, 4.5, 0)) if not d.has("cueva") else Vector3(-17, 4, 6)
+	await _sin_buzo(n, obj, off)
+func _zonas_ocultas() -> void: # se llega a cada una, se descubre y su misión se completa
+	var w: Mundo = j.mundo; j.est.traje = 2; j.est.aletas = 2; j.est.bolsa = 3; j.est.monedas = 50
+	for m in Datos.MUROS: if not j.est.muros.has(m.id): j.est.muros.append(m.id)
+	j._restaurar(); await seg(.2)
+	for d in Datos.OCULTAS:
+		var o: Dictionary = w.ocultas[d.id]; j.est.paso = _cap_inicio(d.cap); limpiar_ui()
+		await _foto_zona("i10_zona_%s_antes" % d.id, o)
+		var ent: Vector3 = w.saca_de_roca(w.suelo(101, 17.5, 2.0), .95) if d.has("cueva") else o.p_int + Vector3(sin(d.giro), 0, cos(d.giro)) * 9.0
+		ent.y = maxf(ent.y, w.altura(ent.x, ent.z) + 1.5)
+		ver("%s: se llega sin chocar con roca y al alcance del traje" % d.id, not w.en_roca(ent, .4) and -w.altura(ent.x, ent.z) <= Datos.MEJORAS.traje.valores[0], [ent, w.altura(ent.x, ent.z)])
+		ver("%s: su rescate no se ve antes de tiempo" % d.id, not d.has("rescate") or not j.rescate_visible(w.rescates.filter(func(r): return r.id == d.rescate)[0]))
+		ir(ent, d.giro + PI); var ok := await espera_charla(func(): return j.est.zonas_ocultas.has(d.id), 6.0); await seg(1.0); if j.modo == "charla": await foto("i11_descubre_" + d.id)
+		await saltar_charla(); ver("descubre " + d.id, ok and int(j._oculta(d.id).paso) >= 1, j._oculta(d.id))
+		for bid in o.basura_ids:
+			var q: Dictionary = w.por_id[bid]; j.est.carga = 0
+			if not q.vivo: continue
+			ir(q.p + Vector3(0, .6, 0)); await espera_a(func(): return not q.vivo, 4.0); await saltar_charla()
+		ver("%s: limpia sus 6 residuos" % d.id, w.progreso_oculta(d.id) == Vector2i(6, 6), w.progreso_oculta(d.id))
+		if d.get("bitacora", false): ir(o.p_int + Vector3(1.2, .2, 1.2)); await seg(.3); await acc("Leer"); await saltar_charla(); ver("lee la bitácora del capitán", j._oculta(d.id).bitacora)
+		await espera_a(func(): return int(j._oculta(d.id).paso) >= 2, 3.0); await saltar_charla(); ver("%s: pasa al capítulo 2" % d.id, int(j._oculta(d.id).paso) == 2, j._oculta(d.id))
+		if d.has("rescate"):
+			var r: Dictionary = w.rescates.filter(func(x): return x.id == d.rescate)[0]; ver("%s: ahora sí aparece su rescate" % d.id, j.rescate_visible(r))
+			ir(w.saca_de_roca(j._rescate_pos(r) + Vector3(1.8, .4, 1.8), .95)); await seg(.3); await acc("Liberar")
+		else: ir(o.p_int + Vector3(sin(d.giro), 0, cos(d.giro)) * 4.0 + Vector3(0, .5, 0), d.giro + PI); await seg(.3); await acc("Despertar")
+		await espera_a(func(): return int(j._oculta(d.id).paso) >= 3, 4.0); await seg(.6); await saltar_charla()
+		ver("%s: misión completada y zona encendida" % d.id, j.est.historias.has(d.id) and o.luz, j._oculta(d.id)); limpiar_ui(); await seg(.4)
+		await _foto_zona("i12_zona_%s_completada" % d.id, o)
+		if d.has("cueva"): await _sin_buzo("i12_cueva_cristal_interior", w.suelo(116, 13, 2.2), Vector3(-9, 1.2, 4.5))
+	ver("retos de las zonas ocultas", j.est.retos.has("zona_oculta_1") and j.est.retos.has("historias_3"), j.est.retos)
+	# Historia (una sola pestaña) y mapa con las zonas
+	j.est.paso = _cap_inicio(5); ir(Vector3(0, -8, 6)); limpiar_ui(); j.abrir("Historia"); await seg(.3)
+	ver("la pestaña Historia muestra las 3 misiones", Datos.OCULTAS.all(func(d): return j.panel.find_child("mision_" + d.id, true, false) != null))
+	var sc: ScrollContainer = j.panel.find_children("*", "ScrollContainer", true, false)[0]; sc.ensure_control_visible(j.panel.find_child("mision_cueva_cristal", true, false)); await seg(.2); await foto("i13_historia_misiones"); j.cerrar()
+	j.abrir("Mapa"); await seg(.3); await foto("i14_mapa_zonas"); j.cerrar()
+	# Basura nueva en el fondo
+	var nuevas := ["vaso_cafe", "mascarilla", "chancla", "celular_roto", "boya_rota", "tubo_pvc", "silla_playa", "ancla_oxidada"]; var vistas := {}
+	for q in w.basura: if q.tipo in nuevas and q.vivo and not q.en_superficie and not q.en_tierra and q.cueva == "": vistas[q.tipo] = vistas.get(q.tipo, 0) + 1
+	ver("los 8 tipos nuevos están en el fondo", vistas.size() == 8, vistas)
+	var mejor = null; var cuenta := 0
+	for q in w.basura:
+		if not (q.tipo in nuevas) or not q.vivo or q.en_superficie or q.en_tierra or q.cueva != "": continue
+		var n := w.basura_cerca(q.p, 7.0).filter(func(b): return b.tipo in nuevas).size(); if n > cuenta: cuenta = n; mejor = q
+	if mejor != null: await _sin_buzo("i15_basura_nueva", mejor.p, Vector3(4.5, 2.6, 4.5))

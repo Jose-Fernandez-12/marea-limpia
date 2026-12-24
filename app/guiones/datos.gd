@@ -63,9 +63,12 @@ const ZONAS := [
 	{"id": "faro", "nombre": "Isla del Faro", "c": FARO, "r": 30.0, "basura": [28, 12, 10], "montones": 2, "valor": 1},
 	{"id": "bosque", "nombre": "Bosque de Algas", "c": Vector2(-138, -70), "r": 42.0, "basura": [58, 8, 0], "montones": 4, "valor": 1},
 	{"id": "banco", "nombre": "Banco Pesquero", "c": Vector2(38, -160), "r": 42.0, "basura": [56, 16, 0], "montones": 4, "valor": 1},
-	{"id": "grutas", "nombre": "Las Grutas", "c": Vector2(98, 12), "r": 32.0, "basura": [40, 4, 0], "montones": 3, "valor": 1},
+	{"id": "grutas", "nombre": "Las Grutas", "c": Vector2(98, 12), "r": 32.0, "basura": [40, 4, 0], "montones": 3, "valor": 1, "extra": 6},
 	{"id": "naufragio", "nombre": "El Naufragio", "c": Vector2(-128, 118), "r": 38.0, "basura": [58, 4, 0], "montones": 4, "valor": 2},
 	{"id": "fosa", "nombre": "Fosa del Silencio", "c": Vector2(138, 138), "r": 48.0, "basura": [56, 0, 0], "montones": 4, "valor": 3},
+	# v0.4: zonas ocultas. Van al final para no mover los id de la basura guardada. extra: los 6 residuos de su historia.
+	{"id": "pecio_sur", "nombre": "Pecio «Estrella del Sur»", "c": Vector2(-85, -175), "r": 24.0, "basura": [16, 0, 0], "montones": 1, "valor": 2, "extra": 6, "oculta": "pecio_sur"},
+	{"id": "santuario", "nombre": "Santuario de la Marea", "c": Vector2(5, 178), "r": 24.0, "basura": [16, 0, 0], "montones": 1, "valor": 2, "extra": 6, "oculta": "santuario"},
 ]
 # Boyas con canasta: descargan y sirven para viajar.
 const BOYAS := [
@@ -117,6 +120,8 @@ const RESCATES := [
 	{"id": "rescate_delfin", "criatura": "delfin", "nombre": "Chispa, el delfín", "trampa": "trampa_red", "pos2": Vector2(60, -140), "dy": 0.0, "en_superficie": true, "herramienta": "cuchillo", "premio": 40, "desc": "La flota de Barrales lo dejó enredado en la superficie."},
 	{"id": "rescate_caballito", "criatura": "caballito", "nombre": "Rizo, el caballito", "trampa": "trampa_red", "pos2": Vector2(-22, -56), "dy": 1.8, "herramienta": "pinzas", "premio": 45, "desc": "Bajo una trampa pesada, al sur de Isla Coralina. Pide pinzas."},
 	{"id": "rescate_abisal", "criatura": "tortuga", "nombre": "Abuela, la tortuga vieja", "trampa": "trampa_red", "pos2": Vector2(54, 54), "dy": 3.0, "herramienta": "pinzas", "premio": 60, "desc": "En el fondo de la Hoya Azul, sujeta por una red con plomos."},
+	{"id": "rescate_guardian", "criatura": "tortuga", "nombre": "Tortuga Guardiana", "trampa": "trampa_red", "pos2": Vector2(124.5, 31), "dy": 1.5, "herramienta": "cuchillo", "premio": 60, "oculta": "cueva_cristal", "desc": "Enredada al fondo de la Cueva de Cristal, en el túnel que sale de la gruta."},
+	{"id": "rescate_pecio", "criatura": "mantarraya", "nombre": "Vela, la mantarraya del pecio", "trampa": "trampa_red", "pos2": Vector2(-79, -168), "dy": 2.6, "herramienta": "cuchillo", "premio": 70, "oculta": "pecio_sur", "desc": "Las redes de la Estrella del Sur la sujetan junto a la popa."},
 	{"id": "rescate_lucero", "criatura": "ballena", "nombre": "Lucero, la cría de Luna", "trampa": "trampa_red", "pos2": Vector2(168, 168), "dy": 6.5, "herramienta": "cuchillo", "premio": 100, "desc": "La cría de Luna, atrapada en la caverna más honda. Por eso su madre dejó de cantar."},
 ]
 
@@ -283,6 +288,41 @@ const HISTORIA := [
 		["nilo", "Abuela, ya la tengo grabada. Escucha."],
 		["abuela", "El mar canta otra vez."]]},
 ]
+# ---------- Misiones secundarias: las tres zonas ocultas ----------
+# Se cuentan dentro de la historia de Nilo (cap: el capítulo en que aparecen) y nunca la detienen.
+# pasos: [descubrir y limpiar, segundo objetivo, completada]. Cada paso trae lo que dice Nilo (o quien sea).
+# basura: residuos de la historia, en coordenadas del modelo (o del mundo si "mundo": true).
+const OCULTAS := [
+	{"id": "cueva_cristal", "nombre": "La Cueva de Cristal", "titulo": "El Eco del Guardián", "cap": 2, "zona": "grutas", "cueva": "cristales",
+	"modelo": "arco_cueva", "p": Vector2(82, 15), "giro": 1.5708, "int": Vector3(0, 2.6, 0), "choques": [[-5.8, 2.6, 0, 2.0], [5.8, 2.6, 0, 2.0]], "brillo": .28,
+	"mundo": true, "basura": [["bidon", Vector2(96, 16)], ["tubo_pvc", Vector2(101, 17.5)], ["mascarilla", Vector2(108, 18)], ["bolsa", Vector2(116, 13)], ["botella_vidrio", Vector2(120.4, 20.8)], ["vaso_cafe", Vector2(124.5, 27)]],
+	"rescate": "rescate_guardian", "premio": [60, 150],
+	"pista": "Bruno dice que, detrás de la barrera de la gruta, los cristales guiaban a las tortugas.",
+	"pasos": [
+		{"t": "Cap. 1. El resplandor oculto", "meta": "Limpia los 6 residuos que apagan la Cueva de Cristal", "dialogo": [["nilo", "Detrás de la barrera la gruta sigue y sigue. Estos cristales guiaban a las tortugas cuando migraban."], ["nilo", "Y alguien los tapó con bidones y bolsas. Por eso ya no brillan."]]},
+		{"t": "Cap. 2. Aguas despejadas", "meta": "Libera a la Tortuga Guardiana con el cuchillo", "dialogo": [["nilo", "¡Los cristales volvieron a ponerse azules! Y algo golpea al fondo del túnel... una tortuga enorme, enredada."]]},
+		{"t": "Cap. 3. El retorno del Guardián", "meta": "", "dialogo": [["nilo", "La Tortuga Guardiana dio una vuelta a los cristales y salió a mar abierto. La ruta de las tortugas está abierta otra vez."], ["bruno", "¡Aquí el faro! La gruta brilla tanto que parece de día. Así la veía yo de niño."]]}]},
+	{"id": "pecio_sur", "nombre": "Pecio «Estrella del Sur»", "titulo": "La Última Bitácora", "cap": 4, "zona": "pecio_sur",
+	"modelo": "pecio", "p": Vector2(-85, -175), "giro": 1.85, "int": Vector3(.27, 2.26, -3.25), "choques": [[.4, 2.0, 1.8, 1.9], [.5, 2.0, 4.4, 1.7]], "brillo": .12, "usa_vida": .15,
+	"basura": [["boya_rota", Vector3(-4.5, 0, 1.8)], ["llanta", Vector3(-4.8, 0, -3.2)], ["tubo_pvc", Vector3(5.0, 0, 1.5)], ["red", Vector3(4.8, 0, -3.8)], ["silla_playa", Vector3(.8, 0, 8.2)], ["ancla_oxidada", Vector3(-1.5, 0, -8.5)]],
+	"rescate": "rescate_pecio", "premio": [70, 160], "bitacora": true,
+	"pista": "Lía vio en sus cartas un pesquero hundido al noroeste del Banco Pesquero, lejos de todo.",
+	"pasos": [
+		{"t": "Cap. 1. Un casco olvidado", "meta": "Lee la bitácora en el timón y saca los 6 restos pesados del pecio", "dialogo": [["nilo", "Un pesquero hundido. En la popa todavía se lee «Estrella del Sur». Sus redes rotas siguen atrapando peces."]]},
+		{"t": "Cap. 2. La promesa del capitán", "meta": "Libera a la mantarraya del pecio con el cuchillo", "dialogo": [["nilo", "Ya no queda basura en el casco. Pero junto a la popa hay una mantarraya peleando con las redes."]]},
+		{"t": "Cap. 3. Redención en el arrecife", "meta": "", "dialogo": [["nilo", "Sin redes, la Estrella del Sur ya es un arrecife: hay peces entrando y saliendo por las ventanas."], ["barrales", "Mi primer barco... Lo perdí en esa tormenta y me fui sin cortar nada. Gracias por hacerlo tú."]]}],
+	"leer": [["nilo", "«Tormenta del 14 de octubre. El timón cedió y las redes se soltaron sobre el arrecife.»"], ["nilo", "«Si alguien encuentra la Estrella del Sur, que corte nuestras redes antes de que el mar pague por nuestra tormenta. —Capitán J. Barrales»"], ["nilo", "¿J. Barrales? ¿Julián?"]]},
+	{"id": "santuario", "nombre": "Santuario de la Marea", "titulo": "La Promesa de la Marea", "cap": 1, "zona": "santuario",
+	"modelo": "ruinas_arco", "p": Vector2(5, 178), "giro": -3.113, "int": Vector3(0, 2.55, 0), "choques": [[-4.8, 3.0, -3.8, 1.2], [4.8, 3.0, -3.8, 1.2]], "brillo": .22,
+	"basura": [["barril_oxido", Vector3(0, 0, 7.6)], ["bateria", Vector3(-3.6, 0, 6.8)], ["ancla_oxidada", Vector3(3.6, 0, 6.8)], ["celular_roto", Vector3(-7.6, 0, 1.8)], ["botella_vidrio", Vector3(7.6, 0, 1.8)], ["mascarilla", Vector3(0, 0, -7.8)]],
+	"premio": [80, 180], "eco": true,
+	"pista": "Inés cuenta que al sur, mar adentro, la isla le hizo una promesa al mar sobre piedras talladas.",
+	"pasos": [
+		{"t": "Cap. 1. Piedras de otra era", "meta": "Limpia los 6 residuos que cubren el Santuario", "dialogo": [["nilo", "Columnas de piedra de coral, como los guardianes. Aquí la isla le prometía algo al mar."], ["nilo", "La basura tapó el altar de la perla. Hay que despejarlo."]]},
+		{"t": "Cap. 2. Despertar el eco", "meta": "Usa el sonar frente al altar del Santuario", "dialogo": [["nilo", "El altar está limpio, pero la perla sigue apagada. Las inscripciones dibujan ondas: responde a un pulso de sonido."]]},
+		{"t": "Cap. 3. El canto del abismo", "meta": "", "dialogo": [["nilo", "La perla se encendió de turquesa. Y a lo lejos, algo contestó con un canto grave."], ["nilo", "Abuela, ¿lo oíste? Esa era la promesa: si cuidamos el mar, el mar vuelve a cantar."]]}]},
+]
+
 const EPILOGO := "Luna y Lucero nadan en la bahía. El mar sigue siendo tuyo para terminar de limpiarlo."
 
 const MENSAJES := [
@@ -303,7 +343,7 @@ const RETOS := [
 	{"id": "montones_5", "nombre": "Manos a la obra", "desc": "Deshaz 5 montones de basura", "meta": 5, "tipo": "montones", "premio": 60},
 	{"id": "montones_20", "nombre": "Mudanza submarina", "desc": "Deshaz 20 montones de basura", "meta": 20, "tipo": "montones", "premio": 180},
 	{"id": "primer_rescate", "nombre": "Ángel del arrecife", "desc": "Libera a tu primer animal atrapado", "meta": 1, "tipo": "rescates", "premio": 40},
-	{"id": "rescata_todos", "nombre": "Guardia oceánica", "desc": "Libera a los 8 animales atrapados", "meta": 8, "tipo": "rescates", "premio": 200},
+	{"id": "rescata_todos", "nombre": "Guardia oceánica", "desc": "Libera a los 10 animales atrapados", "meta": 10, "tipo": "rescates", "premio": 200},
 	{"id": "salir_mar", "nombre": "Tierra firme", "desc": "Sal del mar y pisa una isla o el barco", "meta": 1, "tipo": "superficie", "premio": 30},
 	{"id": "guardianes_3", "nombre": "Tres notas", "desc": "Despierta a 3 guardianes de piedra", "meta": 3, "tipo": "monumentos", "premio": 90},
 	{"id": "guardianes_7", "nombre": "La canción completa", "desc": "Despierta a los 7 guardianes", "meta": 7, "tipo": "monumentos", "premio": 300},
@@ -314,6 +354,8 @@ const RETOS := [
 	{"id": "boyas_5", "nombre": "Red de boyas", "desc": "Encuentra las 5 boyas de descarga", "meta": 5, "tipo": "boyas", "premio": 90},
 	{"id": "mensajes_8", "nombre": "Cartero del mar", "desc": "Lee los 8 mensajes en botella", "meta": 8, "tipo": "mensajes", "premio": 150},
 	{"id": "guinos", "nombre": "¿Eso era un pato?", "desc": "Encuentra 2 cosas que no deberían estar aquí", "meta": 2, "tipo": "guinos", "premio": 80},
+	{"id": "zona_oculta_1", "nombre": "Explorador secreto", "desc": "Descubre tu primera zona oculta", "meta": 1, "tipo": "zonas_ocultas", "premio": 50},
+	{"id": "historias_3", "nombre": "Guardián de las leyendas", "desc": "Completa las 3 misiones de las zonas ocultas", "meta": 3, "tipo": "historias", "premio": 180},
 ]
 static func de(lista: Array, id: String) -> Dictionary:
 	for q in lista:

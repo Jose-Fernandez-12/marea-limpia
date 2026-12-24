@@ -91,9 +91,9 @@ var _pos_ant := Vector3(0, -10, 13)
 var _mapa_h := PackedFloat32Array()
 
 # ---------- Partida ----------
-const LISTAS := ["basura", "montones", "muros", "monumentos", "tallados", "flota", "sabotajes", "boyas", "mensajes", "hablado", "criaturas", "rescates", "herramientas", "retos", "pos"]
+const LISTAS := ["basura", "montones", "muros", "monumentos", "tallados", "flota", "sabotajes", "boyas", "mensajes", "hablado", "criaturas", "rescates", "herramientas", "retos", "pos", "zonas_ocultas", "historias"]
 func nueva() -> Dictionary:
-	var e := {"v": 4, "monedas": 0, "carga": 0, "valor": 0, "traje": 0, "bolsa": 0, "aletas": 0, "guante": 0, "descargas": 0, "paso": 0, "salio_mar": false, "prologo": false, "final": false, "bitacora": false, "arcade": false, "pato": false, "mudo": false, "genero": "hombre"}
+	var e := {"v": 4, "monedas": 0, "carga": 0, "valor": 0, "traje": 0, "bolsa": 0, "aletas": 0, "guante": 0, "descargas": 0, "paso": 0, "salio_mar": false, "prologo": false, "final": false, "bitacora": false, "arcade": false, "pato": false, "mudo": false, "genero": "hombre", "ocultas": {}}
 	for k in LISTAS: e[k] = []
 	return e
 func val(k: String) -> float:
@@ -111,6 +111,11 @@ func cargar() -> void:
 	est.basura = est.basura.map(func(x): return int(x)); est.mensajes = est.mensajes.map(func(x): return int(x))
 	est.paso = clampi(est.paso, 0, Datos.HISTORIA.size())
 	est.genero = "mujer" if str(est.get("genero", "hombre")) == "mujer" else "hombre"
+	if not (est.ocultas is Dictionary): est.ocultas = {}
+	for k in est.ocultas.keys(): # misiones de las zonas ocultas: solo las que existen, con sus tipos
+		var o = est.ocultas[k]
+		if Datos.de(Datos.OCULTAS, k).is_empty() or not (o is Dictionary): est.ocultas.erase(k); continue
+		est.ocultas[k] = {"paso": clampi(int(o.get("paso", 1)), 1, 3), "bitacora": bool(o.get("bitacora", false)), "eco": bool(o.get("eco", false))}
 func _migrar(d: Dictionary) -> void: # el mapa creció: se conserva todo lo ganado, la basura vuelve a contar
 	for k in ["monedas", "traje", "bolsa", "aletas", "guante"]: est[k] = int(d.get(k, 0))
 	est.monedas += int(d.get("valor", 0))
@@ -228,8 +233,9 @@ func _preparar(carga: Dictionary) -> void:
 	for i in 2: await RenderingServer.frame_post_draw
 	for k in muestras:
 		var c: GeometryInstance3D = muestras[k].duplicate(0); c.visible = true; c.visibility_range_end = 0; c.position = Vector3(0, 0, -2); c.rotation = Vector3.ZERO; c.scale = Vector3.ONE * .004; c.extra_cull_margin = 100
+		camara.add_child(c) # primero al árbol: una partícula fuera de él no puede emitir
 		if c is CPUParticles3D: c.emitting = true; c.preprocess = 1.0
-		camara.add_child(c); await RenderingServer.frame_post_draw; c.queue_free(); hechas += 1; carga.barra.value = 80.0 + 20.0 * hechas / muestras.size()
+		await RenderingServer.frame_post_draw; c.queue_free(); hechas += 1; carga.barra.value = 80.0 + 20.0 * hechas / muestras.size()
 	mundo.visible = true; cuerpo.visible = true; burbujas.visible = true; chapoteo_part.visible = true; polvo.visible = true; portada.visible = true; hud.visible = true; modo = "titulo"; set_process(true)
 	for i in 3: await RenderingServer.frame_post_draw
 	var t := create_tween(); t.tween_property(carga.raiz, "modulate:a", 0.0, .45); t.tween_callback(carga.raiz.queue_free)
@@ -244,6 +250,7 @@ func _restaurar() -> void:
 		if est.flota.has(q.id): mundo.echa_barco(q, true)
 		else: for k in q.pts: if est.sabotajes.has(q.id + ":" + k): q.pts[k].hecho = true; q.pts[k].m.visible = false
 	for q in mundo.mensajes: q.n.visible = not est.mensajes.has(q.i)
+	for d in Datos.OCULTAS: mundo.iluminar_oculta(d.id, est.historias.has(d.id))
 	mundo.restaurar_rescates(est.rescates); mundo.canto = _canto(); mundo.calcular_vida(true); mundo.poblar(_cumple); _gente_visible()
 	if est.pos.size() == 4: pos = Vector3(est.pos[0], est.pos[1], est.pos[2]); cam_g = est.pos[3]; giro = cam_g
 	_sincronizar_estado_mov(true); _pos_ant = pos
@@ -762,7 +769,7 @@ func comprar_herramienta(k: String) -> void:
 func activar_sonar() -> void:
 	if not est.herramientas.has("sonar") or not uso.is_empty(): return
 	usar("sonar", pos + Vector3(sin(cam_g), 0, cos(cam_g)) * 3.0, .7, func():
-		t_sonar = 14.0; mundo.activar_sonar(pos); son.toca("sonar"); hud.avisar("Sonar activo: basura, fauna y SOS revelados", 2.4))
+		t_sonar = 14.0; mundo.activar_sonar(_punta("sonar")); son.toca("sonar"); hud.avisar("Sonar activo: basura, fauna, SOS y ecos escondidos", 2.4); _eco_santuario())
 
 func _rescate_pos(r: Dictionary) -> Vector3: return r.nodo.global_position
 func _liberar_rescate(r: Dictionary) -> void:
@@ -808,7 +815,7 @@ func _descubrir(dt: float) -> void:
 	t_vuelven -= dt
 	if t_vuelven > 0.0: return
 	t_vuelven = 1.0; _avisar_vuelta(); var z := mundo.zona_en(pos.x, pos.z)
-	if not z.is_empty() and z.id != zona_act and Vector2(pos.x, pos.z).distance_to(z.c) < z.r: zona_act = z.id; hud.rotular(z.nombre, "%d %% limpio" % _pct(z.id))
+	if not z.is_empty() and z.id != zona_act and (not z.has("oculta") or est.zonas_ocultas.has(z.oculta)) and Vector2(pos.x, pos.z).distance_to(z.c) < z.r: zona_act = z.id; hud.rotular(z.nombre, "%d %% limpio" % _pct(z.id))
 func _pct(z: String) -> int:
 	for q in mundo.progreso_zonas(): if q.id == z: return q.pct
 	return 0
@@ -818,7 +825,7 @@ func _cumple(si: Array) -> bool:
 		"muro": return est.muros.has(si[1])
 		"flota": return est.flota.size() >= int(si[1])
 	var tot := 0
-	for q in Datos.ZONAS: if q.id == si[0]: tot = q.basura[0] + q.basura[1] + q.basura[2] + q.montones
+	for q in Datos.ZONAS: if q.id == si[0]: tot = q.basura[0] + q.basura[1] + q.basura[2] + q.montones + q.get("extra", 0)
 	return zona_limpio.get(si[0], 0) * 100.0 >= tot * float(si[1])
 func _avisar_vuelta() -> void:
 	var v := mundo.poblar(_cumple).filter(func(x): return not est.criaturas.has(x))
@@ -835,8 +842,9 @@ func _acciones() -> void:
 		for z in Datos.TIENDAS:
 			if Datos.TIENDAS[z].quien == k: _acc(Datos.TIENDAS[z].nombre, func(): tienda = z; abrir("Tienda")); return
 		_acc("Saludar a " + nom, func(): charla([[k, _saludo(k)]])); return
+	if _acciones_ocultas(): return
 	for r in mundo.rescates:
-		if not r.libre and _rescate_pos(r).distance_to(pos) < 5.4: _acc("Liberar a " + r.datos.nombre.get_slice(",", 0) if not _falta(r.datos.herramienta) else "Falta: " + Datos.HERRAMIENTAS[r.datos.herramienta].nombre, _liberar_rescate.bind(r)); return
+		if not r.libre and rescate_visible(r) and _rescate_pos(r).distance_to(pos) < 5.4: _acc("Liberar a " + r.datos.nombre.get_slice(",", 0) if not _falta(r.datos.herramienta) else "Falta: " + Datos.HERRAMIENTAS[r.datos.herramienta].nombre, _liberar_rescate.bind(r)); return
 	for m in mundo.muros:
 		if m.vivo and m.p.distance_to(pos) < m.r + 2.4: _acc("Romper la barrera" if not _falta(m.d.herramienta) else "Falta: " + Datos.HERRAMIENTAS[m.d.herramienta].nombre, _romper.bind(m)); return
 	for m in mundo.monumentos:
@@ -885,6 +893,62 @@ func _vigilancia(dt: float) -> void:
 	if alerta >= 1.0:
 		alerta = 0.0; uso = {}; son.toca("lleno"); hud.avisar("¡Te vieron! La corriente de las hélices te arrastró lejos. Espera a que pase el reflector.", 5)
 		_viajar_a(Datos.de(mundo.estaciones, "boya_banco").llegada)
+
+# ---------- Misiones secundarias: las zonas ocultas, contadas dentro de la historia de Nilo ----------
+func _oculta(id: String) -> Dictionary: return est.ocultas.get(id, {"paso": 0, "bitacora": false, "eco": false})
+func _cap_actual() -> int: return paso().cap if not paso().is_empty() else Datos.CAPITULOS.size()
+func rescate_visible(r: Dictionary) -> bool: return not r.datos.has("oculta") or int(_oculta(r.datos.oculta).paso) >= 2 # no se adelanta el secreto
+func _dentro_oculta(d: Dictionary) -> bool:
+	if d.has("cueva"): var q := mundo.cueva_de(pos); return not q.is_empty() and q.id == d.cueva and mundo.dentro_de_cueva(pos) > .5 and Vector2(pos.x, pos.z).distance_to(q.c2) < 26.0
+	return Vector2(pos.x, pos.z).distance_to(d.p) < 18.0 and absf(pos.y - mundo.altura(pos.x, pos.z)) < 16.0
+func _lineas_de(l: Array) -> Array: # Bruno y Barrales solo hablan si ya los conoces
+	return l.filter(func(x): return x[0] != "barrales" or est.paso > idx("barrales1")).filter(func(x): return x[0] != "bruno" or est.paso > idx("bruno1"))
+func _revisar_ocultas() -> void:
+	if modo != "juego" or not uso.is_empty(): return
+	for d in Datos.OCULTAS:
+		var st := _oculta(d.id); var n := int(st.paso)
+		if n == 0:
+			if not _dentro_oculta(d): continue
+			est.zonas_ocultas.append(d.id); est.ocultas[d.id] = {"paso": 1, "bitacora": false, "eco": false}; est.monedas += int(d.premio[0])
+			son.toca("secreto"); hud.rotular(d.nombre, "Zona oculta descubierta  +%d monedas" % d.premio[0], 4.5); _verificar_retos(); guardar(); charla(_lineas_de(d.pasos[0].dialogo)); return
+		var pb: Vector2i = mundo.progreso_oculta(d.id)
+		if n == 1 and pb.x >= pb.y and (not d.get("bitacora", false) or st.bitacora):
+			st.paso = 2; son.toca("historia"); hud.rotular(d.titulo, d.pasos[1].t, 4.0); guardar(); charla(_lineas_de(d.pasos[1].dialogo)); return
+		if n == 2 and ((d.has("rescate") and est.rescates.has(d.rescate)) or (d.get("eco", false) and st.eco)):
+			st.paso = 3; est.historias.append(d.id); est.monedas += int(d.premio[1]); mundo.iluminar_oculta(d.id, true); son.toca("historia"); son.toca("mejora")
+			if ruta_fija != null and ruta_fija.tipo == "oculta": ruta_fija = null
+			hud.rotular(d.titulo, "Misión secundaria completada  +%d monedas" % d.premio[1], 5.0); _verificar_retos(); guardar(); charla(_lineas_de(d.pasos[2].dialogo)); return
+func _leer_bitacora_capitan(d: Dictionary) -> void:
+	usar("", mundo.ocultas[d.id].p_int, 1.2, func():
+		est.ocultas[d.id].bitacora = true; son.toca("historia"); guardar(); charla(_lineas_de(d.leer), _revisar_ocultas))
+func _despertar_perla(d: Dictionary) -> void:
+	if _falta("sonar"): son.toca("lleno"); hud.avisar(_donde("sonar"), 4.2); return
+	activar_sonar()
+func _eco_santuario() -> void: # el pulso del sonar despierta la perla del altar
+	for d in Datos.OCULTAS:
+		if d.get("eco", false) and int(_oculta(d.id).paso) == 2 and pos.distance_to(mundo.ocultas[d.id].p_int) < 16.5: est.ocultas[d.id].eco = true; _revisar_ocultas()
+func _acciones_ocultas() -> bool:
+	for d in Datos.OCULTAS:
+		var st := _oculta(d.id); var o: Dictionary = mundo.ocultas[d.id]
+		if d.get("bitacora", false) and int(st.paso) >= 1 and not st.bitacora and o.p_int.distance_to(pos) < 6.0: _acc("Leer la bitácora del capitán", _leer_bitacora_capitan.bind(d)); return true
+		if d.get("eco", false) and int(st.paso) == 2 and o.p_int.distance_to(pos) < 9.0: _acc("Despertar la perla" if not _falta("sonar") else "Falta: Sonar marino", _despertar_perla.bind(d)); return true
+	return false
+func _meta_oculta(d: Dictionary): # hacia dónde apunta la estrella cian de una misión secundaria
+	var st := _oculta(d.id); var o: Dictionary = mundo.ocultas[d.id]
+	if int(st.paso) == 1:
+		if d.get("bitacora", false) and not st.bitacora: return o.p_int
+		var m = null; var dm := 1e9
+		for b in o.basura_ids: var q: Dictionary = mundo.por_id[b]; if q.vivo and q.va == 0 and q.p.distance_to(pos) < dm: dm = q.p.distance_to(pos); m = q.p
+		return m
+	if int(st.paso) == 2:
+		if d.has("rescate"): for r in mundo.rescates: if r.id == d.rescate: return _rescate_pos(r)
+		return o.p_int
+	return null
+func _txt_oculta(d: Dictionary) -> String:
+	var st := _oculta(d.id); var pb: Vector2i = mundo.progreso_oculta(d.id)
+	if int(st.paso) == 1: return "%s: %d/%d" % [d.pasos[0].meta, pb.x, pb.y] + ("  •  Bitácora: %s" % ("leída ✓" if st.bitacora else "pendiente") if d.get("bitacora", false) else "")
+	if int(st.paso) == 2: return d.pasos[1].meta
+	return "Completada ✓"
 
 # ---------- Historia: un solo paso a la vez, y lo que ya hiciste cuenta ----------
 func idx(id: String) -> int:
@@ -1007,7 +1071,7 @@ func _cerca():
 func _rescate_mas_cercano():
 	var d := 1e9; var res = null
 	for r in mundo.rescates:
-		if r.libre or r.id == "rescate_lucero" and est.muros.size() < 3: continue
+		if r.libre or not rescate_visible(r) or r.id == "rescate_lucero" and est.muros.size() < 3: continue
 		var e := _rescate_pos(r).distance_to(pos)
 		if e < d: d = e; res = r
 	return res
@@ -1050,6 +1114,8 @@ func _objetivo(dt: float) -> void:
 	if t_meta < 0:
 		t_meta = .35; _historia()
 		if modo != "juego": return
+		_revisar_ocultas()
+		if modo != "juego": return
 		cerca_p = _cerca(); var q := paso()
 		if ruta_fija != null: meta_txt = "Rumbo a: %s" % ruta_fija.nombre; meta_p = ruta_fija.p
 		elif est.carga >= val("bolsa") - 1 and q.get("t") in [null, "basura", "zona", "herramienta", "mejora", "descarga"]: meta_txt = "Bolsa llena: descárgala"; meta_p = _estacion_cercana()
@@ -1061,9 +1127,13 @@ func _objetivo(dt: float) -> void:
 	var est_p := _estacion_cercana()
 	if est.carga > val("bolsa") * .6 and est_p != meta_p: _marca(est_p, "B", Hud.ESPUMA, true)
 	var sos := []
-	for r in mundo.rescates: if not r.libre and (t_sonar > 0.0 or _rescate_pos(r).distance_to(pos) < 60.0): sos.append([_rescate_pos(r).distance_to(pos), _rescate_pos(r)])
+	for r in mundo.rescates: if not r.libre and rescate_visible(r) and (t_sonar > 0.0 or _rescate_pos(r).distance_to(pos) < 60.0): sos.append([_rescate_pos(r).distance_to(pos), _rescate_pos(r)])
 	sos.sort_custom(func(a, b): return a[0] < b[0])
 	for i in mini(sos.size(), 4 if t_sonar > 0.0 else 2): if meta_p == null or sos[i][1].distance_to(meta_p) > 2.0: _marca(sos[i][1] + Vector3(0, .9, 0), "SOS", Hud.CORAL, true, true)
+	for d in Datos.OCULTAS: # misión secundaria en curso y cerca: estrella cian
+		if int(_oculta(d.id).paso) in [1, 2] and mundo.ocultas[d.id].p.distance_to(pos) < 70.0:
+			var mo = _meta_oculta(d)
+			if mo != null and mo.distance_to(pos) > 3.0 and (meta_p == null or mo.distance_to(meta_p) > 2.0): _marca(mo, "★", Hud.CIAN, true)
 	if est.paso == idx("flota"):
 		for b in mundo.flota: if not b.fuera: for k in b.pts.values(): if not k.hecho and k.p.distance_to(pos) < 45.0 and k.p != meta_p: _marca(k.p, "X", Hud.CORAL, true)
 	if t_sonar > 0.0:
@@ -1257,10 +1327,29 @@ func _ver_historia(q: VBoxContainer) -> void:
 			for k in Datos.HISTORIA.size():
 				var p: Dictionary = Datos.HISTORIA[k]
 				if p.cap == i and k <= est.paso: v.add_child(_label(("✓  " if k < est.paso else "→  ") + p.txt, 20, Color("#1f7a55") if k < est.paso else Hud.TINTA, k == est.paso))
+		for d in Datos.OCULTAS: if d.cap == i: _mision_secundaria(v, d)
 	for m in Datos.MONUMENTOS: if est.monumentos.has(m.id): var c := _tarjeta(q, true); _dos(c, "%s, nota %s" % [m.nombre, m.nota], m.recuerdo)
 	if not est.mensajes.is_empty():
 		q.add_child(_label("Mensajes en botella: %d de %d" % [est.mensajes.size(), Datos.MENSAJES.size()], 23, Hud.MAR, true))
 		for i in est.mensajes: q.add_child(_label(Datos.MENSAJES[i].txt, 19))
+
+func _mision_secundaria(v: VBoxContainer, d: Dictionary) -> void: # dentro del capítulo donde aparece
+	var st := _oculta(d.id); var n := int(st.paso)
+	var c := PanelContainer.new(); c.name = "mision_" + d.id; c.add_theme_stylebox_override("panel", _estilo(Color("#d4f1ea") if n >= 3 else Color("#e2eff8") if n > 0 else Color("#eef3f2"), 14, 12)); v.add_child(c)
+	var w := VBoxContainer.new(); w.add_theme_constant_override("separation", 4); c.add_child(w)
+	var cab := HBoxContainer.new(); cab.add_theme_constant_override("separation", 10); w.add_child(cab)
+	cab.add_child(_label("★ Misión secundaria: " + (("%s — %s" % [d.nombre, d.titulo]) if n > 0 else d.titulo), 21, Color("#0c559a"), true))
+	var et := _label("Completada ✓" if n >= 3 else "Cap. %d/3" % n if n > 0 else "Sin descubrir", 18, Color("#1f7a55") if n >= 3 else Hud.MAR, true); et.autowrap_mode = TextServer.AUTOWRAP_OFF; et.size_flags_horizontal = Control.SIZE_SHRINK_END; cab.add_child(et)
+	if n == 0:
+		w.add_child(_label("Rumor: " + d.pista, 19, Color(Hud.TINTA, .85)))
+		w.add_child(_label("Con el sonar, las zonas ocultas aparecen como un anillo en el mapa.", 17, Color(Hud.TINTA, .6))); return
+	for k in mini(n, 3): w.add_child(_label(("✓  " if k < n - 1 or n >= 3 else "→  ") + d.pasos[k].t, 19, Color("#1f7a55") if k < n - 1 or n >= 3 else Hud.TINTA, k == n - 1 and n < 3))
+	if n < 3:
+		var pie := HBoxContainer.new(); pie.add_theme_constant_override("separation", 12); w.add_child(pie)
+		pie.add_child(_label(_txt_oculta(d), 18, Color("#b9301f"), true))
+		var b := _boton("Seguir", Hud.CORAL, Color("#b9301f"), Color.WHITE, 18); b.name = "ruta_" + d.id; b.custom_minimum_size = Vector2(130, 46); b.size_flags_horizontal = Control.SIZE_SHRINK_END
+		var dest = _meta_oculta(d); if dest == null: dest = mundo.ocultas[d.id].p_int
+		b.pressed.connect(_fijar_ruta.bind(dest, d.nombre, "oculta")); pie.add_child(b)
 
 func _ver_retos(q: VBoxContainer) -> void:
 	q.add_child(_label("Retos completados: %d / %d  •  Rescates: %d / %d" % [est.retos.size(), Datos.RETOS.size(), est.rescates.size(), Datos.RESCATES.size()], 23, Hud.MAR, true))
@@ -1331,6 +1420,13 @@ func _mapa_disco(im: Image, c: Vector2i, r: int, col: Color, borde := Color.TRAN
 			if d2 <= r * r: _mapa_mezcla(im, px, py, col)
 			elif borde.a > 0 and d2 <= rb * rb: _mapa_mezcla(im, px, py, borde)
 
+func _mapa_rombo(im: Image, c: Vector2i, r: int, col: Color, borde := Color.TRANSPARENT) -> void:
+	for dy in range(-r - 1, r + 2):
+		for dx in range(-r - 1, r + 2):
+			var m := absi(dx) + absi(dy)
+			if m <= r: _mapa_mezcla(im, c.x + dx, c.y + dy, col)
+			elif borde.a > 0 and m <= r + 1: _mapa_mezcla(im, c.x + dx, c.y + dy, borde)
+
 func _mapa_anillo(im: Image, c: Vector2i, r: int, col: Color) -> void:
 	for dy in range(-r - 1, r + 2):
 		for dx in range(-r - 1, r + 2):
@@ -1396,8 +1492,9 @@ func _ver_mapa(q: VBoxContainer) -> void:
 			im.set_pixel(x, y, c)
 	# Focos de basura restante (más brillantes y exactos con Sonar)
 	var col_bas := Color("#66f6ff") if tiene_sonar else Color("#ffae33", .9)
+	var secretas := Datos.ZONAS.filter(func(z): return z.has("oculta") and not est.zonas_ocultas.has(z.oculta)).map(func(z): return z.id)
 	for bq in mundo.basura:
-		if not bq.vivo: continue
+		if not bq.vivo or bq.zona in secretas: continue
 		var bp := _mapa_px(Vector2(bq.p.x, bq.p.z))
 		_mapa_mezcla(im, bp.x, bp.y, col_bas)
 	# Línea de ruta activa
@@ -1406,13 +1503,17 @@ func _ver_mapa(q: VBoxContainer) -> void:
 		var px_r := _mapa_px(Vector2(ruta_fija.p.x, ruta_fija.p.z))
 		_mapa_linea(im, px_jug, px_r, Color("#ffe159"))
 		_mapa_anillo(im, px_r, 6, Color("#ffe159"))
-	for d in Datos.ZONAS: _mapa_anillo(im, _mapa_px(d.c), int(d.r / MAPA_R * MAPA_N * .5), Color(1, 1, 1, .16))
+	for d in Datos.ZONAS: if not d.id in secretas: _mapa_anillo(im, _mapa_px(d.c), int(d.r / MAPA_R * MAPA_N * .5), Color(1, 1, 1, .16))
 	_mapa_disco(im, _mapa_px(Vector2.ZERO), 3, Color.WHITE, Hud.TINTA)
 	for b in mundo.boyas: if est.boyas.has(b.id): _mapa_disco(im, _mapa_px(b.d.p), 2, Color("#ff7a62"), Color.WHITE)
 	for m in mundo.monumentos: if est.monumentos.has(m.id) or paso().get("que", "") == m.id: _mapa_disco(im, _mapa_px(m.d.p), 3, Color("#6dffb0") if est.monumentos.has(m.id) else Hud.SOL, Hud.TINTA)
 	for m in mundo.muros: if m.vivo and (paso().get("que", "") == m.id): _mapa_disco(im, _mapa_px(Vector2(m.p.x, m.p.z)), 3, Hud.SOL, Hud.TINTA)
 	if est.pato: _mapa_disco(im, _mapa_px(Datos.PATO), 2, Color("#ff8fe0"), Hud.TINTA)
-	for r in mundo.rescates: if not r.libre and (tiene_sonar or r.id == paso().get("que", "")): _mapa_disco(im, _mapa_px(Vector2(r.p.x, r.p.z)), 2, Hud.CORAL, Color.WHITE)
+	for d in Datos.OCULTAS: # rombo cian (en curso) u oro (completada); con sonar, un anillo donde hay algo escondido
+		var zp := _mapa_px(d.p); var n := int(_oculta(d.id).paso)
+		if n > 0: _mapa_anillo(im, zp, 6, Hud.SOL if n >= 3 else Hud.CIAN); _mapa_rombo(im, zp, 4, Hud.SOL if n >= 3 else Hud.CIAN, Hud.TINTA)
+		elif tiene_sonar and _cap_actual() >= d.cap: _mapa_anillo(im, zp, 6, Color("#66f6ff", .8)); _mapa_disco(im, zp, 1, Color("#66f6ff", .9))
+	for r in mundo.rescates: if not r.libre and rescate_visible(r) and (tiene_sonar or r.id == paso().get("que", "")): _mapa_disco(im, _mapa_px(Vector2(r.p.x, r.p.z)), 2, Hud.CORAL, Color.WHITE)
 	if meta_p != null and ruta_fija == null: _mapa_anillo(im, _mapa_px(Vector2(meta_p.x, meta_p.z)), 6, Color("#ffe159"))
 	# Flecha direccional del jugador
 	_mapa_flecha_jugador(im, px_jug, cam_g)
@@ -1428,6 +1529,7 @@ func _ver_mapa(q: VBoxContainer) -> void:
 		var b := _boton(e.nombre, Hud.MAR, Color("#0b5e6d"), Color.WHITE, 17); b.custom_minimum_size = Vector2(0, 42); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.disabled = aqui.is_empty() or aqui.id == e.id or (e.id == "faro" and est.paso <= idx("bruno1")); b.name = "viaje_" + e.id; b.pressed.connect(func(): _viajar_a(e.llegada)); g.add_child(b)
 	v.add_child(_label("Zonas", 19, Hud.MAR, true)); var zg := GridContainer.new(); zg.columns = 2; zg.add_theme_constant_override("h_separation", 8); zg.add_theme_constant_override("v_separation", 5); v.add_child(zg)
 	for z in mundo.progreso_zonas():
+		if z.id in secretas: continue
 		var b := _boton("%s  %d %%" % [z.nombre, z.pct], Color("#bfe9d3") if z.pct >= 100 else Color("#dcefeb"), Color.TRANSPARENT, Hud.TINTA, 16); b.alignment = HORIZONTAL_ALIGNMENT_LEFT; b.custom_minimum_size = Vector2(0, 38); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func(): _fijar_ruta(mundo.suelo(z.c.x, z.c.y, 4.0) if z.pct >= 100 else _en_zona(z.id), z.nombre, "zona")); zg.add_child(b)
 	var fila := HBoxContainer.new(); fila.add_theme_constant_override("separation", 8); v.add_child(fila)

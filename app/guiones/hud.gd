@@ -182,10 +182,21 @@ func _dibujar_minimapa(c: Vector2, R: float, on: bool) -> void:
 	hito.call(Vector2.ZERO, "B", Color.WHITE, TINTA)
 	hito.call(Datos.ISLA, "I", Color("#5ed47b"), TINTA)
 	hito.call(Datos.FARO, "F", Color("#ffb3a6"), TINTA)
+	# Zonas ocultas: rombo con su letra si ya la descubriste; "?" cian mientras el sonar suena
+	for d in Datos.OCULTAS:
+		var pt: Vector2 = c + (Vector2(-(d.p.x - p_jug.x), -(d.p.y - p_jug.y)) * esc).limit_length(R - 8.0); var n := int(j._oculta(d.id).paso)
+		if n > 0:
+			var col := SOL if n >= 3 else CIAN; var rr := 7.5
+			draw_colored_polygon(PackedVector2Array([pt + Vector2(0, -rr - 1.5), pt + Vector2(rr + 1.5, 0), pt + Vector2(0, rr + 1.5), pt + Vector2(-rr - 1.5, 0)]), TINTA)
+			draw_colored_polygon(PackedVector2Array([pt + Vector2(0, -rr), pt + Vector2(rr, 0), pt + Vector2(0, rr), pt + Vector2(-rr, 0)]), col)
+			draw_string(titulo, pt + Vector2(-6, 4.5), {"cueva_cristal": "C", "pecio_sur": "P", "santuario": "S"}.get(d.id, "?"), HORIZONTAL_ALIGNMENT_CENTER, 12, 11, TINTA)
+		elif sonar_on and j._cap_actual() >= d.cap:
+			draw_circle(pt, 5.6, Color(TINTA, .8), true, -1, true); draw_arc(pt, 6.2, 0, TAU, 16, CIAN, 1.6, true)
+			draw_string(titulo, pt + Vector2(-5, 4), "?", HORIZONTAL_ALIGNMENT_CENTER, 10, 10, CIAN)
 	# Puntos SOS pulsantes para animales atrapados
 	var pulso := .5 + .5 * sin(t * 7.0)
 	for r in j.mundo.rescates:
-		if r.get("libre", false): continue
+		if r.get("libre", false) or not j.rescate_visible(r): continue
 		var rp: Vector3 = j._rescate_pos(r)
 		if not sonar_on and rp.distance_to(j.pos) > 60.0: continue
 		var dr := Vector2(-(rp.x - p_jug.x), -(rp.z - p_jug.y)) * esc

@@ -34,6 +34,8 @@ var flota: Array = []
 var mensajes: Array = []
 var criaturas: Array = []
 var rescates: Array = []
+var ocultas := {} # zonas ocultas: id -> {d, nodo, malla, p, p_int, halo, part, peces, basura_ids, luz}
+var mats_cueva := {} # cristales de cada cueva: se encienden más al completar la Cueva de Cristal
 var choques: Array = [] # [centro, radio]
 var cardumen: Array = []
 var estaciones: Array = [] # {id, nombre, p, llegada}
@@ -294,7 +296,7 @@ func construir() -> void:
 	await _relieve()
 	_agua(); _construcciones()
 	await _parte(.34, "Amarrando el barco")
-	_guardianes(); _cuevas_deco()
+	_guardianes(); _cuevas_deco(); _ocultas()
 	await _parte(.44, "Despertando a los guardianes")
 	await _jardines()
 	_basura()
@@ -464,13 +466,50 @@ func _cuevas_deco() -> void:
 				while y < tope * 1.7 and _hueco(q, l + Vector3(0, y, 0)) < -.2: y += .4
 				if y > 5.0: es.append(Transform3D(Basis(Vector3.UP, azar.randf() * TAU).scaled(Vector3.ONE * azar.randf_range(.8, 1.5)), q.o + l + Vector3(0, y + .35, 0)))
 		var tono: float = {"cristales": 0.0, "manaties": -.9, "luna": .5}[q.id]
-		grupo("cristal", cr, variante("cristal", {"usa_vida": 0.0, "brillo": 1.0, "tono": tono, "interior": .4}), 70.0)
+		mats_cueva[q.id] = variante("cristal", {"usa_vida": 0.0, "brillo": 1.0, "tono": tono, "interior": .4}); grupo("cristal", cr, mats_cueva[q.id], 70.0)
 		grupo("coral_luz", co, variante("coral_luz", {"usa_vida": 0.0, "brillo": .85, "tono": tono, "interior": .5}), 70.0)
 		grupo("estalactita", es, variante("estalactita", {"usa_vida": 0.0, "interior": 1.0}), 70.0)
 	for d in Datos.MUROS:
 		var b := boca_de(d.cueva); var luna: bool = d.cueva == "luna"
 		var n := pieza("muro_basura", b[0] + Vector3(0, -.5, 0), atan2(b[1].x, b[1].z), 1.0, variante("muro_basura", {"usa_vida": 0.0, "brillo": .06})); n.scale = Vector3(1.9, 2.5, 1.5) if luna else Vector3(1.25, 1.55, 1.15); n.visibility_range_end = 90.0
 		muros.append({"id": d.id, "d": d, "n": n, "p": b[0] + Vector3(0, 3.4 if luna else 2.4, 0), "vivo": true, "golpes": 0, "r": 6.4 if luna else 4.4, "esc": n.scale})
+
+# ---------- Zonas ocultas (v0.4): arco de la Cueva de Cristal, pecio Estrella del Sur y Santuario ----------
+func _ocultas() -> void:
+	var em := SphereMesh.new(); em.radius = .09; em.height = .18; em.radial_segments = 10; em.rings = 6
+	var mp := mat_agua(7, {"fase": 0.0, "fuerza": .92}); mp.render_priority = 6; em.material = mp
+	var mat_peces := variante("dorado", {"usa_vida": 0.0, "nado": .09, "brillo": .65, "tono": -.45})
+	for d in Datos.OCULTAS:
+		var raiz := Node3D.new(); raiz.name = "Oculta_" + d.id; raiz.position = suelo(d.p.x, d.p.y, -.05); raiz.rotation.y = d.giro; add_child(raiz)
+		var mm := pieza(d.modelo, Vector3.ZERO, 0.0, 1.0, variante(d.modelo, {"usa_vida": d.get("usa_vida", 0.0), "brillo": d.brillo})); mm.reparent(raiz, false); mm.visibility_range_end = 150.0
+		for c in d.choques: chocar(raiz.transform * Vector3(c[0], c[1], c[2]), c[3]) # deja libres el túnel, el timón y el altar
+		var p_int: Vector3 = raiz.transform * (d.int as Vector3)
+		var fx := Node3D.new(); fx.position = p_int; add_child(fx)
+		var halo := MeshInstance3D.new(); var hs := SphereMesh.new(); hs.radius = 1.45; hs.height = 2.9; hs.radial_segments = 16; hs.rings = 10
+		var mh := mat_agua(7, {"fase": 0.0, "fuerza": .42}); mh.render_priority = 7; halo.mesh = hs; halo.material_override = mh; halo.visibility_range_end = 110.0
+		var aro := MeshInstance3D.new(); var pa := PlaneMesh.new(); pa.size = Vector2(5, 5); aro.mesh = pa; aro.material_override = mh; aro.visibility_range_end = 110.0; halo.add_child(aro); fx.add_child(halo)
+		var part := CPUParticles3D.new(); part.amount = 22; part.lifetime = 3.2; part.local_coords = false; part.randomness = .85; part.direction = Vector3.UP; part.spread = 48.0; part.gravity = Vector3(0, .9, 0)
+		part.initial_velocity_min = .8; part.initial_velocity_max = 1.9; part.scale_amount_min = .6; part.scale_amount_max = 1.6; part.mesh = em; part.emitting = false; part.visible = false; part.visibility_range_end = 110.0; fx.add_child(part)
+		var mmp := MultiMesh.new(); mmp.transform_format = MultiMesh.TRANSFORM_3D; mmp.mesh = malla("dorado")[0]; mmp.instance_count = 16
+		var peces := MultiMeshInstance3D.new(); peces.multimesh = mmp; peces.material_override = mat_peces; peces.custom_aabb = AABB(Vector3.ONE * -16, Vector3.ONE * 32); peces.visibility_range_end = 105.0; peces.visible = false; fx.add_child(peces)
+		ocultas[d.id] = {"id": d.id, "d": d, "nodo": raiz, "malla": mm, "p": raiz.position, "p_int": p_int, "halo": halo, "part": part, "peces": peces, "basura_ids": [], "luz": false}
+func _basura_oculta(mats: Dictionary) -> void: # los 6 residuos de cada historia, puestos a mano
+	for d in Datos.OCULTAS:
+		var o: Dictionary = ocultas[d.id]; var zo: Dictionary = Datos.de(Datos.ZONAS, d.zona); var id: int = Datos.ZONAS.find(zo) * 1000 + 900
+		for k in d.basura.size():
+			var tipo: String = d.basura[k][0]; var w: Vector3
+			if d.get("mundo", false): w = Vector3(d.basura[k][1].x, 0, d.basura[k][1].y)
+			else: w = o.nodo.transform * (d.basura[k][1] as Vector3)
+			var p := suelo(w.x, w.z, 1.85 if Datos.BASURA[tipo].has("flota") else .55)
+			_agregar_basura(id + k, tipo, p, zo, mats[tipo], ""); basura[-1].oculta = d.id; o.basura_ids.append(id + k)
+func progreso_oculta(id: String) -> Vector2i:
+	var o: Dictionary = ocultas[id]; var n := 0
+	for b in o.basura_ids: if not por_id[b].vivo: n += 1
+	return Vector2i(n, o.basura_ids.size())
+func iluminar_oculta(id: String, si: bool) -> void: # al completar su historia la zona se enciende
+	var o: Dictionary = ocultas[id]; o.luz = si; o.part.visible = si; o.part.emitting = si; o.peces.visible = si
+	o.malla.material_override.set_shader_parameter("brillo", maxf(.85, o.d.brillo + .45) if si else o.d.brillo)
+	if o.d.has("cueva") and mats_cueva.has(o.d.cueva): mats_cueva[o.d.cueva].set_shader_parameter("brillo", 1.7 if si else 1.0)
 
 # ---------- Jardines ----------
 func _libre(x: float, z: float, m := 0.0) -> bool:
@@ -483,6 +522,8 @@ func _libre(x: float, z: float, m := 0.0) -> bool:
 		if not r.get("en_superficie", false) and p.distance_to(r.pos2) <= 4.5 + maxf(m, 0.0): return false
 	for q in cuevas:
 		if p.distance_to(q.c2) < q.radio + 9.0 and (_roca(q, Vector3(x - q.c[0], 1.0, z - q.c[1])) < 1.5 + m or _hueco(q, Vector3(x - q.c[0], 1.5, z - q.c[1])) < 1.0 + m): return false
+	for d in Datos.OCULTAS:
+		if p.distance_to(d.p) <= (9.0 if d.has("cueva") else 11.0) + m: return false
 	var nx := p - Vector2(-128, 118)
 	return nx.length() > 13.0 + m or absf(nx.rotated(.7).x) > 4.5 + m
 func _tr(x: float, z: float, a: float, b: float, hunde := .12, inclina := .16) -> Transform3D:
@@ -498,7 +539,7 @@ func _jardines() -> void:
 		for v in [0.0, .55, -.6, 1.3]: tonos[k].append(variante(k, {"vaiven": vv, "tono": v}))
 		tonos[k].append(variante(k, {"vaiven": vv, "tono": -1.5, "brillo": .75, "usa_vida": .35})) # lo profundo brilla
 	var c: Array = [Vector2(17, -21), Vector2(-14, 12), Vector2(14, 27), Vector2(-11, -22), Vector2(49, 66), Vector2(67, 52), Vector2(54, 47)]
-	var cuantos := {"bahia": 9, "jardin": 17, "pradera": 10, "pato": 5, "hoya": 5, "faro": 6, "bosque": 14, "banco": 9, "grutas": 9, "naufragio": 9, "fosa": 13}
+	var cuantos := {"bahia": 9, "jardin": 17, "pradera": 10, "pato": 5, "hoya": 5, "faro": 6, "bosque": 14, "banco": 9, "grutas": 9, "naufragio": 9, "fosa": 13, "pecio_sur": 5, "santuario": 5}
 	for zo in Datos.ZONAS:
 		var ya := 0
 		for i in 240:
@@ -626,6 +667,7 @@ func _basura() -> void:
 			if p.y > -2.5 or not _libre(q.x, q.y, -1.0) or _choca_suelo(p + Vector3(0, .8, 0)) or montones.any(func(o): return o.p.distance_to(p) < 9.0): continue
 			var e := azar.randf_range(1.0, 1.55); var n := pieza("monton", p, azar.randf() * TAU, e, mm); n.visibility_range_end = 66.0
 			montones.append({"id": "%s_%d" % [zo.id, hechos], "p": p + Vector3(0, .7 * e, 0), "n": n, "vivo": true, "golpes": 0, "esc": e, "zona": zo.id, "valor": 14 * int(zo.valor), "peso": 5.0}); hechos += 1
+	_basura_oculta(mats)
 	for q in basura + montones: _pesa(q, func(j, w): peso_total[j] += w)
 func _micro() -> void: # tapitas, popotes y manchas flotantes: se encogen solas donde el mar ya está limpio
 	azar.seed = 77; var md := variante("desechos", {"usa_vida": 0.0, "encoge": 1.0, "flota": .05}); var mb := variante("balsa", {"usa_vida": 0.0, "encoge": 1.0, "flota": .08}); var por := {}
@@ -972,6 +1014,17 @@ func actualizar(dt: float, cam: Vector3) -> void:
 			if r.en_superficie: off.y = -0.2 + maxf(0.0, sin(t * 1.6 + r.f)) * 1.3
 			r.animal.position = off
 			r.animal.rotation = Vector3(-0.08, atan2(-sin(ang), cos(ang)), -0.1)
+	# Zonas ocultas: el halo late y, al completar su historia, un cardumen gira alrededor
+	for id in ocultas:
+		var o: Dictionary = ocultas[id]
+		if o.p_int.distance_squared_to(cam) > 14000.0: continue
+		var pul := .5 + .5 * sin(t * 2.1 + o.p.x * .05)
+		o.halo.scale = Vector3.ONE * ((1.35 + pul * .28) if o.luz else (.85 + pul * .2)); o.halo.material_override.set_shader_parameter("fuerza", (.72 + pul * .24) if o.luz else (.28 + pul * .22))
+		if o.luz:
+			var mm: MultiMesh = o.peces.multimesh
+			for k in mm.instance_count:
+				var a := t * .65 + k * TAU / mm.instance_count; var rad := 4.0 + fmod(k * 1.37, 2.8)
+				mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, atan2(-sin(a), cos(a))).scaled(Vector3.ONE * .52), Vector3(cos(a) * rad, 1.2 + sin(t * 1.4 + k) * 1.1, sin(a) * rad)))
 	# Pulso del sonar
 	if sonar_t >= 0.0:
 		sonar_t += dt
