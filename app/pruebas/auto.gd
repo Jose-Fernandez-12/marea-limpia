@@ -314,7 +314,7 @@ func s_integracion() -> void:
 		j.cambiar_genero(g); await seg(.2)
 		ir(Vector3(4, -9, 18), 2.4, -.05); j.vel = Vector3(sin(2.4), 0, cos(2.4)) * 6.0; await seg(.6); limpiar_ui(); await _retrato_buzo("i02_buzo_%s_nadando" % g)
 		ir(Vector3(4, -9, 18), 2.4, -.05); await seg(1.0); limpiar_ui(); await _retrato_buzo("i03_buzo_%s_flotando" % g, true)
-		j.subir_al_barco(); await seg(.8); limpiar_ui(); await _retrato_buzo("i04_buzo_%s_barco" % g); j.bajar_al_agua(); await seg(.3)
+		j.subir_al_barco(); j.giro = 0.0; j.cam_g = 0.0; await seg(.8); limpiar_ui(); await _retrato_buzo("i04_buzo_%s_barco" % g); j.bajar_al_agua(); await seg(.3)
 		ver("burbujas salen de la boquilla (%s)" % g, j.burbujas.position.distance_to(j.cuerpo.global_transform * (j.buzo.transform * j._boca_buzo())) < .01)
 	# Cada herramienta: su clip del buzo moderno y el modelo 3D en la mano
 	j.cambiar_genero("hombre")
@@ -383,3 +383,7 @@ func _zonas_ocultas() -> void: # se llega a cada una, se descubre y su misión s
 		if not (q.tipo in nuevas) or not q.vivo or q.en_superficie or q.en_tierra or q.cueva != "": continue
 		var n := w.basura_cerca(q.p, 7.0).filter(func(b): return b.tipo in nuevas).size(); if n > cuenta: cuenta = n; mejor = q
 	if mejor != null: await _sin_buzo("i15_basura_nueva", mejor.p, Vector3(4.5, 2.6, 4.5))
+	for t in nuevas: # un acercamiento a cada tipo nuevo, en el fondo del mar
+		var q = null
+		for b in w.basura: if b.tipo == t and b.vivo and not b.en_superficie and not b.en_tierra and b.cueva == "" and b.p.y < -6.0: q = b; break
+		if q != null: await _sin_buzo("i16_basura_" + t, q.p + Vector3(0, .3, 0), Vector3(1.7, 1.1, 1.7) * (1.4 if t in ["silla_playa", "ancla_oxidada", "tubo_pvc"] else 1.0))

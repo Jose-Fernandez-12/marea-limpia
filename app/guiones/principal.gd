@@ -1206,14 +1206,15 @@ func _portada() -> void:
 	var l := _label("Marea\nLimpia", 124, Hud.ESPUMA, true); l.add_theme_constant_override("line_spacing", -34); l.add_theme_color_override("font_shadow_color", Color(Hud.TINTA, .4)); l.add_theme_constant_override("shadow_offset_y", 7); l.add_theme_constant_override("shadow_offset_x", 0); v.add_child(l)
 	var s := _label("El mar de Isla Coralina dejó de cantar.\nAverigua por qué.", 28, Hud.ESPUMA); s.add_theme_constant_override("outline_size", 7); s.add_theme_color_override("font_outline_color", Color(Hud.TINTA, .45)); v.add_child(s)
 	var e := Control.new(); e.custom_minimum_size.y = 16; v.add_child(e)
-	var b := _boton("Continuar" if est.basura.size() or est.paso else "Al agua", Hud.CORAL, Color("#b9301f"), Color.WHITE, 42); b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN; b.custom_minimum_size = Vector2(290, 96); b.pressed.connect(empezar); v.add_child(b)
-	_fila_genero(v, 22, ESPUMA_PORTADA)
+	var b := _boton("Continuar" if est.basura.size() or est.paso else "Al agua", Hud.CORAL, Color("#b9301f"), Color.WHITE, 42); b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN; b.custom_minimum_size = Vector2(290, 96); b.pressed.connect(empezar)
+	var fila := HBoxContainer.new(); fila.add_theme_constant_override("separation", 26); v.add_child(fila); fila.add_child(b) # el botón y, al lado, qué buzo
+	_fila_genero(fila, 22, ESPUMA_PORTADA)
 
 # Elegir buzo: en la portada y en la pestaña Equipo. Se guarda en la partida.
 const ESPUMA_PORTADA := Color("#f3fbf6")
 func _fila_genero(v: Container, n: int, col: Color) -> void:
 	var row := HBoxContainer.new(); row.name = "fila_genero"; row.add_theme_constant_override("separation", 10); v.add_child(row)
-	var l := _label("Tu buzo:", n + 2, col, true); l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN; l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var l := _label("Tu buzo:", n + 2, col, true); l.autowrap_mode = TextServer.AUTOWRAP_OFF; l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN; l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if col == ESPUMA_PORTADA: l.add_theme_constant_override("outline_size", 6); l.add_theme_color_override("font_outline_color", Color(Hud.TINTA, .55))
 	row.add_child(l)
 	for g in ["hombre", "mujer"]:
