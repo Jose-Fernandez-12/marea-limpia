@@ -1,5 +1,7 @@
 # Caché y archivos que Godot y Blender regeneran
 app/.godot/
+__pycache__/
+*.pyc
 *.blend1
 *.blend2
 .DS_Store
