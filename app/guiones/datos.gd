@@ -306,7 +306,7 @@ const OCULTAS := [
 	"modelo": "pecio", "p": Vector2(-85, -175), "giro": 1.85, "int": Vector3(.27, 2.26, -3.25), "choques": [[.4, 2.0, 1.8, 1.9], [.5, 2.0, 4.4, 1.7]], "brillo": .12, "usa_vida": .15,
 	"basura": [["boya_rota", Vector3(-4.5, 0, 1.8)], ["llanta", Vector3(-4.8, 0, -3.2)], ["tubo_pvc", Vector3(5.0, 0, 1.5)], ["red", Vector3(4.8, 0, -3.8)], ["silla_playa", Vector3(.8, 0, 8.2)], ["ancla_oxidada", Vector3(-1.5, 0, -8.5)]],
 	"rescate": "rescate_pecio", "premio": [70, 160], "bitacora": true,
-	"pista": "Lía vio en sus cartas un pesquero hundido al noroeste del Banco Pesquero, lejos de todo.",
+	"pista": "Lía vio en sus cartas un pesquero hundido al este del Banco Pesquero, lejos de todo.",
 	"pasos": [
 		{"t": "Cap. 1. Un casco olvidado", "meta": "Lee la bitácora en el timón y saca los 6 restos pesados del pecio", "dialogo": [["nilo", "Un pesquero hundido. En la popa todavía se lee «Estrella del Sur». Sus redes rotas siguen atrapando peces."]]},
 		{"t": "Cap. 2. La promesa del capitán", "meta": "Libera a la mantarraya del pecio con el cuchillo", "dialogo": [["nilo", "Ya no queda basura en el casco. Pero junto a la popa hay una mantarraya peleando con las redes."]]},
@@ -316,7 +316,7 @@ const OCULTAS := [
 	"modelo": "ruinas_arco", "p": Vector2(5, 178), "giro": -3.113, "int": Vector3(0, 2.55, 0), "choques": [[-4.8, 3.0, -3.8, 1.2], [4.8, 3.0, -3.8, 1.2]], "brillo": .22,
 	"basura": [["barril_oxido", Vector3(0, 0, 7.6)], ["bateria", Vector3(-3.6, 0, 6.8)], ["ancla_oxidada", Vector3(3.6, 0, 6.8)], ["celular_roto", Vector3(-7.6, 0, 1.8)], ["botella_vidrio", Vector3(7.6, 0, 1.8)], ["mascarilla", Vector3(0, 0, -7.8)]],
 	"premio": [80, 180], "eco": true,
-	"pista": "Inés cuenta que al sur, mar adentro, la isla le hizo una promesa al mar sobre piedras talladas.",
+	"pista": "Inés cuenta que al norte, mar adentro, la isla le hizo una promesa al mar sobre piedras talladas.",
 	"pasos": [
 		{"t": "Cap. 1. Piedras de otra era", "meta": "Limpia los 6 residuos que cubren el Santuario", "dialogo": [["nilo", "Columnas de piedra de coral, como los guardianes. Aquí la isla le prometía algo al mar."], ["nilo", "La basura tapó el altar de la perla. Hay que despejarlo."]]},
 		{"t": "Cap. 2. Despertar el eco", "meta": "Usa el sonar frente al altar del Santuario", "dialogo": [["nilo", "El altar está limpio, pero la perla sigue apagada. Las inscripciones dibujan ondas: responde a un pulso de sonido."]]},

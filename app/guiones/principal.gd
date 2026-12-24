@@ -201,6 +201,7 @@ func _montar_buzo(g: String) -> void:
 		var d: Dictionary = Datos.HERRAMIENTAS[k]; var sost := Node3D.new(); sost.name = "Herr_" + k; sost.position = Vector3(0, .065, 0); sost.visible = false; mano.add_child(sost)
 		var m := MeshInstance3D.new(); m.mesh = mundo.malla(d.modelo)[0]; m.material_override = mundo.variante(d.modelo, {"usa_vida": 0.0, "brillo": .45 if k in ["linterna", "sonar"] else .16}); m.extra_cull_margin = 1.5; sost.add_child(m)
 		if k == "cepillo": m.scale = Vector3.ONE * .8; m.rotation.x = -.35
+		elif k == "cuchillo": m.scale = Vector3.ONE * 1.3 # la hoja delgada casi no se lee en un teléfono
 		herr[k] = sost
 func cambiar_genero(g: String) -> void:
 	est.genero = "mujer" if g == "mujer" else "hombre"; _montar_buzo(est.genero); son.toca("herramienta")
@@ -251,7 +252,7 @@ func _restaurar() -> void:
 		else: for k in q.pts: if est.sabotajes.has(q.id + ":" + k): q.pts[k].hecho = true; q.pts[k].m.visible = false
 	for q in mundo.mensajes: q.n.visible = not est.mensajes.has(q.i)
 	for d in Datos.OCULTAS: mundo.iluminar_oculta(d.id, est.historias.has(d.id))
-	mundo.restaurar_rescates(est.rescates); mundo.canto = _canto(); mundo.calcular_vida(true); mundo.poblar(_cumple); _gente_visible()
+	mundo.restaurar_rescates(est.rescates); _mostrar_rescates_ocultos(); mundo.canto = _canto(); mundo.calcular_vida(true); mundo.poblar(_cumple); _gente_visible()
 	if est.pos.size() == 4: pos = Vector3(est.pos[0], est.pos[1], est.pos[2]); cam_g = est.pos[3]; giro = cam_g
 	_sincronizar_estado_mov(true); _pos_ant = pos
 func _canto() -> float: return .05 * est.monumentos.size() + (.25 if est.final else 0.0) # cada nota aclara todo el mar
@@ -909,15 +910,18 @@ func _revisar_ocultas() -> void:
 		var st := _oculta(d.id); var n := int(st.paso)
 		if n == 0:
 			if not _dentro_oculta(d): continue
+			if _cap_actual() < d.cap: _tope("Aquí hay algo escondido. Vuelve cuando la historia avance."); continue # no se adelanta a su capítulo
 			est.zonas_ocultas.append(d.id); est.ocultas[d.id] = {"paso": 1, "bitacora": false, "eco": false}; est.monedas += int(d.premio[0])
 			son.toca("secreto"); hud.rotular(d.nombre, "Zona oculta descubierta  +%d monedas" % d.premio[0], 4.5); _verificar_retos(); guardar(); charla(_lineas_de(d.pasos[0].dialogo)); return
 		var pb: Vector2i = mundo.progreso_oculta(d.id)
 		if n == 1 and pb.x >= pb.y and (not d.get("bitacora", false) or st.bitacora):
-			st.paso = 2; son.toca("historia"); hud.rotular(d.titulo, d.pasos[1].t, 4.0); guardar(); charla(_lineas_de(d.pasos[1].dialogo)); return
+			st.paso = 2; _mostrar_rescates_ocultos(); son.toca("historia"); hud.rotular(d.titulo, d.pasos[1].t, 4.0); guardar(); charla(_lineas_de(d.pasos[1].dialogo)); return
 		if n == 2 and ((d.has("rescate") and est.rescates.has(d.rescate)) or (d.get("eco", false) and st.eco)):
 			st.paso = 3; est.historias.append(d.id); est.monedas += int(d.premio[1]); mundo.iluminar_oculta(d.id, true); son.toca("historia"); son.toca("mejora")
 			if ruta_fija != null and ruta_fija.tipo == "oculta": ruta_fija = null
 			hud.rotular(d.titulo, "Misión secundaria completada  +%d monedas" % d.premio[1], 5.0); _verificar_retos(); guardar(); charla(_lineas_de(d.pasos[2].dialogo)); return
+func _mostrar_rescates_ocultos() -> void: # el animal atrapado aparece cuando su misión llega a él
+	for r in mundo.rescates: if r.datos.has("oculta"): r.nodo.visible = r.libre or rescate_visible(r)
 func _leer_bitacora_capitan(d: Dictionary) -> void:
 	usar("", mundo.ocultas[d.id].p_int, 1.2, func():
 		est.ocultas[d.id].bitacora = true; son.toca("historia"); guardar(); charla(_lineas_de(d.leer), _revisar_ocultas))

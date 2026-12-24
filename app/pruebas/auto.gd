@@ -297,6 +297,9 @@ func _retrato_buzo(n: String, de_lado := false) -> void: # cámara cerca del buz
 	var alto := 1.0 if j.estado_mov in ["tierra", "barco"] else .1
 	j.camara.position = j.pos + f * (1.2 if de_lado else 3.0) + lado * (-3.0 if de_lado else -1.6) + Vector3(0, alto + .35, 0); j.camara.look_at(j.pos + Vector3(0, alto, 0) + f * .2)
 	await foto(n); j.set_process(true); j.hud.visible = true
+func _foto_mano(n: String) -> void: # acercamiento a la herramienta en la mano, de lado
+	j.hud.visible = false; j.set_process(false); var f := Vector3(sin(j.giro), 0, cos(j.giro)); var hp: Vector3 = j.mano.global_position
+	j.camara.position = hp - f.cross(Vector3.UP) * 1.15 + f * .75 + Vector3(0, .3, 0); j.camara.look_at(hp + f * .2); await foto(n); j.set_process(true); j.hud.visible = true
 func s_integracion() -> void:
 	var w: Mundo = j.mundo
 	# Portada: elegir buzo antes de entrar (se guarda aunque no haya partida empezada)
@@ -323,7 +326,7 @@ func s_integracion() -> void:
 		ir(Vector3(6, -11, 20), 2.0, -.05); limpiar_ui(); j.usar(k, j.pos + Vector3(sin(2.0), -.3, cos(2.0)) * 1.6, 1.6, func(): pass); await seg(.6)
 		ver("usa %s con su animación" % k, j.anim.current_animation == Datos.HERRAMIENTAS[k].anim, j.anim.current_animation)
 		ver("%s se ve en la mano" % k, j.herr[k].visible and j.herr[k].is_visible_in_tree() and j.herr[k].global_position.distance_to(j.mano.global_position) < .2)
-		await _retrato_buzo("i05_herramienta_" + k, true); while not j.uso.is_empty(): await get_tree().process_frame
+		await _foto_mano("i05_herramienta_" + k); while not j.uso.is_empty(): await get_tree().process_frame
 		await seg(.5)
 	await _zonas_ocultas()
 func espera_charla(f: Callable, seg_max: float) -> bool: # espera, pasando los diálogos de la historia principal que salgan
@@ -345,12 +348,16 @@ func _zonas_ocultas() -> void: # se llega a cada una, se descubre y su misión s
 	for m in Datos.MUROS: if not j.est.muros.has(m.id): j.est.muros.append(m.id)
 	j._restaurar(); await seg(.2)
 	for d in Datos.OCULTAS:
-		var o: Dictionary = w.ocultas[d.id]; j.est.paso = _cap_inicio(d.cap); limpiar_ui()
+		var o: Dictionary = w.ocultas[d.id]; j.est.paso = _cap_inicio(d.cap) - 1; limpiar_ui() # aún no llega su capítulo
 		await _foto_zona("i10_zona_%s_antes" % d.id, o)
 		var ent: Vector3 = w.saca_de_roca(w.suelo(101, 17.5, 2.0), .95) if d.has("cueva") else o.p_int + Vector3(sin(d.giro), 0, cos(d.giro)) * 9.0
 		ent.y = maxf(ent.y, w.altura(ent.x, ent.z) + 1.5)
 		ver("%s: se llega sin chocar con roca y al alcance del traje" % d.id, not w.en_roca(ent, .4) and -w.altura(ent.x, ent.z) <= Datos.MEJORAS.traje.valores[0], [ent, w.altura(ent.x, ent.z)])
-		ver("%s: su rescate no se ve antes de tiempo" % d.id, not d.has("rescate") or not j.rescate_visible(w.rescates.filter(func(r): return r.id == d.rescate)[0]))
+		var rr = w.rescates.filter(func(r): return r.id == d.rescate)[0] if d.has("rescate") else null
+		ver("%s: su rescate no se ve antes de tiempo" % d.id, rr == null or (not j.rescate_visible(rr) and not rr.nodo.visible))
+		if d.cap > 0: # antes de su capítulo no se descubre, aunque llegues nadando
+			ir(ent, d.giro + PI); await seg(1.5); await saltar_charla()
+			ver("%s: no se adelanta a su capítulo" % d.id, not j.est.zonas_ocultas.has(d.id), [j.est.paso, j.paso().get("id")]); j.est.paso = _cap_inicio(d.cap); limpiar_ui()
 		ir(ent, d.giro + PI); var ok := await espera_charla(func(): return j.est.zonas_ocultas.has(d.id), 6.0); await seg(1.0); if j.modo == "charla": await foto("i11_descubre_" + d.id)
 		await saltar_charla(); ver("descubre " + d.id, ok and int(j._oculta(d.id).paso) >= 1, j._oculta(d.id))
 		if d.id == "pecio_sur": # misión en curso dentro de su capítulo, con su progreso y el botón Seguir
@@ -365,7 +372,7 @@ func _zonas_ocultas() -> void: # se llega a cada una, se descubre y su misión s
 		if d.get("bitacora", false): ir(o.p_int + Vector3(1.2, .2, 1.2)); await seg(.3); await acc("Leer"); await saltar_charla(); ver("lee la bitácora del capitán", j._oculta(d.id).bitacora)
 		await espera_a(func(): return int(j._oculta(d.id).paso) >= 2, 3.0); await saltar_charla(); ver("%s: pasa al capítulo 2" % d.id, int(j._oculta(d.id).paso) == 2, j._oculta(d.id))
 		if d.has("rescate"):
-			var r: Dictionary = w.rescates.filter(func(x): return x.id == d.rescate)[0]; ver("%s: ahora sí aparece su rescate" % d.id, j.rescate_visible(r))
+			var r: Dictionary = w.rescates.filter(func(x): return x.id == d.rescate)[0]; ver("%s: ahora sí aparece su rescate" % d.id, j.rescate_visible(r) and r.nodo.visible)
 			ir(w.saca_de_roca(j._rescate_pos(r) + Vector3(1.8, .4, 1.8), .95)); await seg(.3); await acc("Liberar")
 		else: ir(o.p_int + Vector3(sin(d.giro), 0, cos(d.giro)) * 4.0 + Vector3(0, .5, 0), d.giro + PI); await seg(.3); await acc("Despertar")
 		await espera_a(func(): return int(j._oculta(d.id).paso) >= 3, 4.0); await seg(.6); await saltar_charla()

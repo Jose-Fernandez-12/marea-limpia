@@ -47,8 +47,8 @@
 | Zona | Dónde | Capítulo | Misión |
 |---|---|---|---|
 | **Cueva de Cristal** (fusionada con la Gruta de los Cristales) | Detrás de la barrera de la gruta (98, 12) | 3. El farero | 6 residuos dentro de la gruta, luego liberar a la **Tortuga Guardiana** con el cuchillo. Al terminar, los cristales de la cueva y el arco se encienden. |
-| **Pecio «Estrella del Sur»** | Noroeste del Banco Pesquero (−85, −175), 18 m | 5. Lo que esconde el naufragio | Leer la **bitácora del capitán J. Barrales** en el timón y sacar 6 restos pesados (pinzas y cuchillo). Luego liberar a **Vela, la mantarraya** del pecio. |
-| **Santuario «La Promesa de la Marea»** | Al sur (5, 178), 16 m | 2. Los encerrados | 6 residuos, luego usar el **sonar** frente al altar para despertar la perla. |
+| **Pecio «Estrella del Sur»** | Al este del Banco Pesquero (−85, −175), 18 m | 5. Lo que esconde el naufragio | Leer la **bitácora del capitán J. Barrales** en el timón y sacar 6 restos pesados (pinzas y cuchillo). Luego liberar a **Vela, la mantarraya** del pecio. |
+| **Santuario «La Promesa de la Marea»** | Al norte de la bahía (5, 178), 16 m | 2. Los encerrados | 6 residuos, luego usar el **sonar** frente al altar para despertar la perla. |
 
 Las misiones están integradas en el sistema de la base, no en uno aparte:
 - Comparten la **única pestaña Historia**: cada misión aparece dentro de su capítulo con sus pasos, su progreso y un botón *Seguir*. Si aún no la descubres, muestra un rumor.
