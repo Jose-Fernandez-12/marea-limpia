@@ -11,7 +11,9 @@ var t_aviso := 0.0
 var m := Rect2()
 var guia := false
 var t := 0.0
-func _ready() -> void:
+var rotulo := ["", "", 0.0, 1.0] # título grande: texto, renglón chico, tiempo, duración
+func rotular(x: String, chico := "", seg := 3.6) -> void: rotulo = [x, chico, seg, seg]
+func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	letra = FontVariation.new(); letra.base_font = ThemeDB.fallback_font; letra.variation_embolden = .55
 	titulo = FontVariation.new(); titulo.base_font = ThemeDB.fallback_font; titulo.variation_embolden = 1.25
@@ -27,7 +29,7 @@ func _centro_minimapa() -> Vector2:
 	return Vector2(m.end.x - r - 12.0, m.position.y + 84.0 + r + 12.0)
 func botones() -> Array:
 	m = margenes(); var d := m.end
-	if j.modo == "puzzle": return [{"id": "salir", "r": Rect2(d.x - 190, m.position.y + 6, 180, 64), "x": "Salir"}, {"id": "deshacer", "r": Rect2(d.x - 190, d.y - 160, 180, 68), "x": "Deshacer"}, {"id": "reiniciar", "r": Rect2(d.x - 190, d.y - 78, 180, 68), "x": "Reiniciar"}]
+	if j.modo == "puzzle": return [{"id": "salir", "r": Rect2(d.x - 190, m.position.y + 6, 180, 64), "x": "Salir"}, {"id": "deshacer", "r": Rect2(d.x - 190, d.y - 160, 180, 68), "x": "Deshacer"}, {"id": "reiniciar", "r": Rect2(d.x - 190, d.y - 78, 180, 68), "x": "Reiniciar"}] + ([{"id": "girar", "r": Rect2(d.x - 190, d.y - 262, 180, 84), "x": "Girar", "f": true}] if j.puzzle.tipo == "tubos" else [])
 	if j.modo != "juego": return []
 	var b := [
 		{"id": "sube", "c": d - Vector2(62, 176), "q": 48.0},
@@ -46,7 +48,7 @@ func boton_en(p: Vector2) -> String:
 	for b in botones():
 		if (b.has("c") and b.c.distance_to(p) < b.q + (4.0 if b.has("mini") else 12.0)) or (b.has("r") and b.r.grow(10).has_point(p)): return b.id
 	return ""
-func _process(dt: float) -> void: t += dt; t_aviso -= dt; queue_redraw()
+func _process(dt: float) -> void: t += dt; t_aviso -= dt; rotulo[2] -= dt; queue_redraw()
 func _caja(r: Rect2, c: Color, q := 18) -> void:
 	var s := StyleBoxFlat.new(); s.bg_color = c; s.set_corner_radius_all(q); s.corner_detail = 10; draw_style_box(s, r)
 func _txt(p: Vector2, x: String, n: int, c := ESPUMA, f: Font = null, ancho := -1.0, al := HORIZONTAL_ALIGNMENT_LEFT) -> void:
@@ -54,6 +56,9 @@ func _txt(p: Vector2, x: String, n: int, c := ESPUMA, f: Font = null, ancho := -
 	if c != TINTA and c != Color.WHITE:
 		draw_string_outline(f, p, x, al, ancho, n, 7, Color(TINTA, .62))
 	draw_string(f, p, x, al, ancho, n, c)
+
+func _txtc(y: float, x: String, n: int, c: Color, f: Font, al: float) -> void:
+	draw_string_outline(f, Vector2(0, y), x, HORIZONTAL_ALIGNMENT_CENTER, size.x, n, 11, Color(TINTA, .6 * al)); draw_string(f, Vector2(0, y), x, HORIZONTAL_ALIGNMENT_CENTER, size.x, n, c)
 
 func _estado_profundidad() -> Array:
 	var em: String = j.estado_mov
@@ -66,9 +71,11 @@ func _estado_profundidad() -> Array:
 func _draw() -> void:
 	var bs := botones()
 	if j.modo == "puzzle":
-		var iz := m.position; var an := maxf(170.0, size.x * .5 - 340.0)
-		draw_multiline_string(titulo, iz + Vector2(4, 40), Datos.MURAL.nombre, 0, an, 30, -1, ESPUMA)
-		draw_multiline_string(letra, iz + Vector2(4, 128), "Sala %d de %d. %s" % [mini(j.puzzle.sala, 1) + 1, 2, Datos.MURAL.salas[mini(j.puzzle.sala, 1)].pista], 0, an, 23, -1, ESPUMA)
+		var iz := m.position; var an := maxf(170.0, (j.puzzle.marco[0].x - 16.0) * j.puzzle.marco[1] - iz.x - 16.0)
+		var z: Dictionary = j.puzzle.reto; var k := mini(j.puzzle.sala, z.salas.size() - 1)
+		draw_multiline_string(titulo, iz + Vector2(4, 40), z.nombre, 0, an, 30, -1, ESPUMA)
+		draw_multiline_string(letra, iz + Vector2(4, 128), ("Sala %d de %d. " % [k + 1, z.salas.size()] if z.salas.size() > 1 else "") + z.salas[k].pista, 0, an, 23, -1, ESPUMA)
+		if j.puzzle.tipo == "corriente": draw_multiline_string(titulo, iz + Vector2(4, 330), "Notas %d/%d" % [j.puzzle.est.juntas.size(), j.puzzle.n.notas.size()], 0, an, 26, -1, SOL)
 	if j.modo == "juego":
 		var o := m.position + Vector2(8, 4); var e: Dictionary = j.est
 		draw_circle(o + Vector2(20, 24), 19, Color("#c98a00"), true, -1, true); draw_circle(o + Vector2(20, 22), 18, SOL, true, -1, true); draw_circle(o + Vector2(20, 22), 11, Color("#ffe98a"), true, -1, true)
@@ -77,7 +84,11 @@ func _draw() -> void:
 		if e.carga > 0: _caja(Rect2(o + Vector2(x, 28), Vector2(maxf(12, 150 * e.carga / tope), 12)), CORAL if e.carga >= tope else SOL, 6)
 		var prof := _estado_profundidad()
 		_txt(o + Vector2(x + 172, 36), prof[0], 24, prof[1], titulo if j.pos.y >= -.35 else letra)
-		_txt(o + Vector2(2, 78), j.meta_txt, 24)
+		draw_multiline_string_outline(letra, o + Vector2(2, 78), j.meta_txt, 0, 520, 24, 2, 7, Color(TINTA, .62)); draw_multiline_string(letra, o + Vector2(2, 78), j.meta_txt, 0, 520, 24, 2, ESPUMA)
+		if j.alerta > .02: # te están viendo
+			var ca := Vector2(size.x * .5, 58); draw_arc(ca, 34, 0, TAU, 40, Color(TINTA, .6), 10, true); draw_arc(ca, 34, -PI * .5, -PI * .5 + TAU * j.alerta, 40, CORAL, 9, true); draw_circle(ca, 13, CORAL.lerp(Color.WHITE, .4 + .4 * sin(t * 12)), true, -1, true); draw_rect(Rect2(Vector2.ZERO, size), Color(CORAL, .28 * j.alerta))
+		if not j.uso.is_empty():
+			var cu := size * Vector2(.5, .74); var fr: float = clampf(j.uso.t / j.uso.dur, 0, 1); draw_circle(cu, 38, Color(TINTA, .5), true, -1, true); draw_arc(cu, 38, -PI * .5, -PI * .5 + TAU * fr, 40, SOL, 9, true)
 		for q in marcas:
 			if q.get("sos", false):
 				var pulso := .5 + .5 * sin(t * 6.5)
@@ -112,9 +123,12 @@ func _draw() -> void:
 			if on: r.position.y += 4
 			else: _caja(Rect2(r.position + Vector2(0, 6), r.size), Color("#b9301f") if f else Color("#5b2c30"), 20 if f else 0)
 			_caja(r, CORAL if f else ESPUMA, 20 if f else 0); _txt(r.position + Vector2(0, r.size.y * .5 + 10), b.x, 30 if f else 26, Color.WHITE if f else TINTA, titulo, r.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	if rotulo[2] > 0 and j.modo in ["juego", "charla"]:
+		var ar := clampf(minf(rotulo[2] * 1.6, (rotulo[3] - rotulo[2]) * 2.5), 0, 1); var cy := size.y * .32
+		_txtc(cy, rotulo[1], 25, Color(SOL, ar), letra, ar); _txtc(cy + 52, rotulo[0], 50, Color(ESPUMA, ar), titulo, ar)
 	if t_aviso > 0 and j.modo != "titulo" and (j.ficha == null or not j.ficha.visible):
 		var al := clampf(t_aviso * 4, 0, 1); var w := minf(size.x * .5, letra.get_string_size(aviso, 0, -1, 25).x + 8); var z := letra.get_multiline_string_size(aviso, 0, w, 25)
-		var r := Rect2(Vector2(size.x * .5 - w * .5 - 24, 104), z + Vector2(48, 28)); _caja(r, Color(ESPUMA, .95 * al), 18); draw_multiline_string(letra, r.position + Vector2(24, 14 + letra.get_ascent(25)), aviso, HORIZONTAL_ALIGNMENT_CENTER, w, 25, -1, Color(TINTA, al))
+		var r := Rect2(Vector2(size.x * .5 - w * .5 - 24, 116), z + Vector2(48, 28)); _caja(r, Color(ESPUMA, .95 * al), 18); draw_multiline_string(letra, r.position + Vector2(24, 14 + letra.get_ascent(25)), aviso, HORIZONTAL_ALIGNMENT_CENTER, w, 25, -1, Color(TINTA, al))
 
 func _dibujar_minimapa(c: Vector2, R: float, on: bool) -> void:
 	var sonar_on: bool = j.t_sonar > 0.0
@@ -129,11 +143,12 @@ func _dibujar_minimapa(c: Vector2, R: float, on: bool) -> void:
 	draw_circle(c, R, Color("#114b5e", .88) if not on else Color("#186a82", .92), true, -1, true)
 	draw_arc(c, R * .52, 0, TAU, 32, Color(ESPUMA, .16), 1.4, true)
 	# Terreno clave: Isla Coralina y Hoya Azul (sin salir del marco circular)
-	var pi: Vector2 = a_mini.call(Datos.ISLA)
-	var ri := clampf(14.0 * esc, 6.0, 17.0)
-	if pi.distance_to(c) + ri < R - 1.5:
-		draw_circle(pi, ri, Color("#e8cf86", .85), true, -1, true)
-		draw_circle(pi, ri * .6, Color("#4cb664", .9), true, -1, true)
+	for isla in [Datos.ISLA, Datos.FARO]:
+		var pi: Vector2 = a_mini.call(isla)
+		var ri := clampf(14.0 * esc, 6.0, 17.0)
+		if pi.distance_to(c) + ri < R - 1.5:
+			draw_circle(pi, ri, Color("#e8cf86", .85), true, -1, true)
+			draw_circle(pi, ri * .6, Color("#4cb664", .9), true, -1, true)
 	var ph: Vector2 = a_mini.call(Datos.HOYA)
 	var rh := clampf(16.0 * esc, 7.0, 19.0)
 	if ph.distance_to(c) + rh < R - 1.5:
@@ -146,8 +161,7 @@ func _dibujar_minimapa(c: Vector2, R: float, on: bool) -> void:
 	# Puntos de basura cercanos
 	var r_bas := rango - 2.0
 	var col_bas := Color(CIAN, .92) if sonar_on else Color("#ffba42", .78)
-	for q in j.mundo.basura:
-		if not q.vivo: continue
+	for q in j.mundo.basura_cerca(j.pos, r_bas):
 		var d2 := Vector2(-(q.p.x - p_jug.x), -(q.p.z - p_jug.y))
 		if d2.length_squared() > r_bas * r_bas: continue
 		draw_circle(c + d2 * esc, 2.3 if sonar_on else 1.8, col_bas, true, -1, true)
@@ -167,12 +181,13 @@ func _dibujar_minimapa(c: Vector2, R: float, on: bool) -> void:
 		draw_string(titulo, pt + Vector2(-6, 4.5), txt, HORIZONTAL_ALIGNMENT_CENTER, 12, 11, txt_col)
 	hito.call(Vector2.ZERO, "B", Color.WHITE, TINTA)
 	hito.call(Datos.ISLA, "I", Color("#5ed47b"), TINTA)
-	hito.call(Datos.MURAL.pos, "M", Color("#6dffb0") if j.est.mural else SOL, TINTA)
+	hito.call(Datos.FARO, "F", Color("#ffb3a6"), TINTA)
 	# Puntos SOS pulsantes para animales atrapados
 	var pulso := .5 + .5 * sin(t * 7.0)
 	for r in j.mundo.rescates:
 		if r.get("libre", false): continue
 		var rp: Vector3 = j._rescate_pos(r)
+		if not sonar_on and rp.distance_to(j.pos) > 60.0: continue
 		var dr := Vector2(-(rp.x - p_jug.x), -(rp.z - p_jug.y)) * esc
 		var pt := c + dr.limit_length(R - 7.0)
 		draw_arc(pt, 4.5 + pulso * 3.5, 0, TAU, 16, Color(SOL, .9 - pulso * .4), 1.8, true)

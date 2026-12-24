@@ -5,20 +5,34 @@ uniform sampler2D arena : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D relieve : repeat_enable, filter_linear_mipmap;
 uniform sampler2D caustica : repeat_enable, filter_linear_mipmap;
 uniform sampler2D vida : filter_linear, repeat_disable, hint_default_white;
-uniform float lado = 280.0;
-varying vec3 wp; varying vec3 wn;
+uniform float lado = 576.0;
+uniform float cueva = 0.0;      // roca de las cuevas: textura por tres lados y sombra guardada en el color
+uniform vec4 cuevas[3];         // x, z, radio y altura del techo: ahí adentro el piso no recibe sol
+uniform vec3 tinte : source_color = vec3(1.0);
+varying vec3 wp; varying vec3 wn; varying vec3 vc;
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vc = COLOR.rgb;
 }
 void fragment() {
 	vec2 u = wp.xz * 0.13;
-	vec3 c = texture(arena, u).rgb;
-	vec3 grande = texture(arena, u * 0.21 + 0.3).rgb;
-	c *= 0.72 + 0.42 * grande.r;
 	vec3 n = normalize(wn);
+	vec3 c; vec3 grande; float dentro = 0.0; float ao = 1.0;
+	if (cueva > 0.5) {
+		vec3 w = pow(abs(n), vec3(3.0)); w /= w.x + w.y + w.z;
+		c = texture(arena, wp.zy * 0.10).rgb * w.x + texture(arena, wp.xz * 0.10).rgb * w.y + texture(arena, wp.xy * 0.10).rgb * w.z;
+		grande = texture(arena, wp.zy * 0.021).rgb * w.x + texture(arena, wp.xz * 0.021).rgb * w.y + texture(arena, wp.xy * 0.021).rgb * w.z;
+		dentro = vc.g; ao = mix(0.35, 1.0, vc.r);
+	} else {
+		c = texture(arena, u).rgb;
+		grande = texture(arena, u * 0.21 + 0.3).rgb;
+		for (int i = 0; i < 3; i++) dentro = max(dentro, smoothstep(cuevas[i].z, cuevas[i].z * 0.72, distance(wp.xz, cuevas[i].xy)));
+	}
+	c *= 0.72 + 0.42 * grande.r;
 	float roca = smoothstep(0.86, 0.68, n.y + (grande.g - 0.7) * 0.25);
-	c = mix(c, c * vec3(0.60, 0.52, 0.56), roca);
+	c = mix(c, c * vec3(0.60, 0.52, 0.56), max(roca, cueva));
+	c *= mix(vec3(1.0), tinte * ao * (0.75 + 0.5 * grande.g), cueva);
 
 	// Altura relativa a la línea de ola para costa, arena seca y fondo marino.
 	float ola_y = sin(wp.x * 0.22 + wp.z * 0.14 + TIME * 1.35) * 0.065 + cos(wp.x * 0.16 - wp.z * 0.25 + TIME * 1.05) * 0.05;
@@ -30,7 +44,8 @@ void fragment() {
 	// Tinte de profundidad en la hoya azul y recuperación de "vida" bajo el agua.
 	c = mix(c, c * vec3(0.42, 0.62, 0.95), smoothstep(-21.0, -38.0, wp.y));
 	float v = mix(texture(vida, wp.xz / lado + 0.5).r, 1.0, seco);
-	c = mix(c * vec3(0.60, 0.62, 0.56), c * vec3(0.96, 0.90, 0.82), v);
+	c = mix(c * vec3(0.44, 0.43, 0.29), c * vec3(0.96, 0.90, 0.82), v); // sucio: arena parda y aceitosa
+	c *= 1.0 - 0.35 * dentro;
 
 	// Playa tropical cálida sobre el mar, franja húmeda costera y verde natural en la cima de la isla.
 	vec3 c_playa = c * vec3(0.74, 0.65, 0.52);
@@ -52,11 +67,12 @@ void fragment() {
 
 	vec3 t = texture(relieve, u).xyz * 2.0 - 1.0;
 	float onda_rel = mix(0.55, 0.30, smoothstep(-0.05, 0.55, rel_y));
-	n = normalize(n + vec3(t.x, 0.0, t.y) * onda_rel * (1.0 - roca));
+	if (cueva < 0.5) n = normalize(n + vec3(t.x, 0.0, t.y) * onda_rel * (1.0 - roca));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ALBEDO = c;
 
 	float ca = min(texture(caustica, wp.xz * 0.115 + vec2(TIME * 0.023, TIME * 0.017)).r, texture(caustica, wp.xz * 0.137 + vec2(-TIME * 0.019, TIME * 0.026)).r);
+	ca *= 1.0 - dentro;
 	vec3 lf = foco.xyz - wp;
 	float alcance_foco = 0.006 / max(1.0, foco.w * 1.15);
 	float luz_foco = min(foco.w / (1.0 + 1.15 * foco.w), 0.65);

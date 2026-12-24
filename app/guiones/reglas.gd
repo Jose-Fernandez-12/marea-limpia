@@ -42,3 +42,41 @@ static func en_meta(n: Dictionary, o: Dictionary) -> bool:
 	return n.metas.any(func(m): return m.p == o.p and m.t == o.t)
 static func resuelto(n: Dictionary, est: Dictionary) -> bool:
 	return n.metas.all(func(m): return est.objs.any(func(o): return o.p == m.p and o.t == m.t))
+
+# ---------- Corriente: te deslizas hasta topar; '*' son notas ----------
+static func leer_corriente(filas: Array) -> Dictionary:
+	var n := {"an": filas[0].length(), "al": filas.size(), "muros": {}, "notas": [], "buzo": Vector2i.ZERO}
+	for y in filas.size():
+		for x in filas[y].length():
+			var p := Vector2i(x, y)
+			match filas[y][x]:
+				"#": n.muros[p] = true
+				"*": n.notas.append(p)
+				"P": n.buzo = p
+	return n
+static func deslizar(n: Dictionary, est: Dictionary, d: Vector2i) -> Dictionary: # {} si no se mueve
+	var p: Vector2i = est.buzo; var j: Array = est.juntas.duplicate()
+	while not muro(n, p + d):
+		p += d
+		if n.notas.has(p) and not j.has(p): j.append(p)
+	return {} if p == est.buzo else {"buzo": p, "juntas": j}
+
+# ---------- Tuberías: bits 1 arriba, 2 derecha, 4 abajo, 8 izquierda ----------
+const LADOS := [[Vector2i(0, -1), 1, 4], [Vector2i(1, 0), 2, 8], [Vector2i(0, 1), 4, 1], [Vector2i(-1, 0), 8, 2]]
+static func leer_tubos(s: Dictionary) -> Dictionary:
+	var g := []
+	for c in s.ini: g.append(c.hex_to_int())
+	return {"an": s.an, "al": s.al, "e": s.e, "s": s.s, "g": g, "sol": s.sol}
+static func girar(m: int) -> int: return ((m << 1) | (m >> 3)) & 15
+static func con_agua(n: Dictionary, g: Array) -> Dictionary: # casillas a las que llega el agua, con su distancia
+	var v := {}; var ini := Vector2i(0, n.e)
+	if not (g[n.e * n.an] & 8): return v
+	v[ini] = 0; var cola := [ini]
+	while cola.size():
+		var p: Vector2i = cola.pop_front(); var m: int = g[p.y * n.an + p.x]
+		for l in LADOS:
+			var q: Vector2i = p + l[0]
+			if m & l[1] and q.x >= 0 and q.y >= 0 and q.x < n.an and q.y < n.al and not v.has(q) and g[q.y * n.an + q.x] & l[2]: v[q] = v[p] + 1; cola.append(q)
+	return v
+static func tubos_listos(n: Dictionary, g: Array) -> bool:
+	return con_agua(n, g).has(Vector2i(n.an - 1, n.s)) and g[n.s * n.an + n.an - 1] & 2 != 0

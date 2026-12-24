@@ -1,86 +1,310 @@
 class_name Datos
-# Todo lo que se ajusta para balancear el juego vive aquí.
-const LADO := 280.0
-const LIMITE := 122.0
+# Todo lo que se ajusta para balancear el juego vive aquí: mapa, tiendas, especies e historia.
+const LADO := 576.0
+const LIMITE := 255.0
 const HOYA := Vector2(58, 60)
 const ISLA := Vector2(-38, -28)
+const FARO := Vector2(128, -88)
 const PATO := Vector2(-74, 58)
+const ARCADE := Vector2(-96, 146)
 
 const BASURA := {
 	"botella": {"nombre": "Botella plástica", "valor": 3, "peso": 1, "frec": 6, "esc": 0.85, "superficie": true},
 	"lata": {"nombre": "Lata aplastada", "valor": 4, "peso": 1, "frec": 6, "esc": 0.9},
-	"bolsa": {"nombre": "Bolsa de plástico", "valor": 3, "peso": 1, "frec": 5, "esc": 0.95, "flota": true},
+	"bolsa": {"nombre": "Bolsa de plástico", "valor": 3, "peso": 1, "frec": 6, "esc": 0.95, "flota": true},
 	"botella_vidrio": {"nombre": "Botella de vidrio", "valor": 5, "peso": 1, "frec": 4, "esc": 0.9},
 	"anillos": {"nombre": "Anillos de plástico", "valor": 6, "peso": 1, "frec": 4, "esc": 0.95, "flota": true},
 	"zapato": {"nombre": "Zapato hundido", "valor": 6, "peso": 1, "frec": 3, "esc": 0.95},
-	"caja_unicel": {"nombre": "Caja de unicel", "valor": 7, "peso": 2, "frec": 4, "esc": 1.0, "superficie": true},
+	"caja_unicel": {"nombre": "Caja de unicel", "valor": 7, "peso": 2, "frec": 3, "esc": 1.0, "superficie": true},
 	"bidon": {"nombre": "Bidón químico", "valor": 9, "peso": 2, "frec": 3, "esc": 1.05},
 	"llanta": {"nombre": "Llanta vieja", "valor": 11, "peso": 2, "frec": 3, "esc": 1.05},
 	"red": {"nombre": "Red fantasma", "valor": 16, "peso": 3, "frec": 2, "esc": 1.15, "herramienta": "cuchillo"},
-	"bateria": {"nombre": "Batería oxidada", "valor": 18, "peso": 3, "frec": 2, "esc": 1.0, "herramienta": "pinzas"},
-	"barril_oxido": {"nombre": "Barril tóxico", "valor": 24, "peso": 4, "frec": 2, "esc": 1.15, "herramienta": "pinzas"},
+	"bateria": {"nombre": "Batería oxidada", "valor": 18, "peso": 3, "frec": 1, "esc": 1.0, "herramienta": "pinzas"},
+	"barril_oxido": {"nombre": "Barril tóxico", "valor": 24, "peso": 4, "frec": 1, "esc": 1.15, "herramienta": "pinzas"},
 }
 
+# Equipo del buzo: "donde" dice qué isla lo vende. En el barco no se vende nada.
 const MEJORAS := {
-	"traje": {"nombre": "Traje de presión", "valores": [24, 48, 60], "costos": [120, 260], "txt": "Baja hasta %s m"},
-	"bolsa": {"nombre": "Bolsa", "valores": [14, 24, 38, 56], "costos": [40, 110, 220], "txt": "Carga %s espacios"},
-	"aletas": {"nombre": "Aletas", "valores": [6.8, 8.8, 11.2, 13.5], "costos": [55, 130, 240], "txt": "Velocidad %s"},
-	"guante": {"nombre": "Guante imán", "valores": [3.0, 4.4, 6.2, 8.2], "costos": [50, 120, 220], "txt": "Atrae basura a %s m"},
+	"traje": {"nombre": "Traje de presión", "valores": [24, 45, 62, 85], "costos": [120, 260, 420], "txt": "Baja hasta %s m", "donde": "faro"},
+	"aletas": {"nombre": "Aletas", "valores": [7.4, 9.4, 11.6, 13.8], "costos": [70, 170, 320], "txt": "Velocidad %s", "donde": "faro"},
+	"guante": {"nombre": "Guante imán", "valores": [3.0, 4.4, 6.2, 8.2], "costos": [70, 160, 300], "txt": "Atrae basura a %s m", "donde": "faro"},
+	"bolsa": {"nombre": "Bolsa", "valores": [16, 28, 44, 64], "costos": [50, 140, 280], "txt": "Carga %s espacios", "donde": "isla"},
 }
-
 const HERRAMIENTAS := {
-	"cuchillo": {"nombre": "Cuchillo corta-redes", "costo": 35, "txt": "Corta redes fantasma y libera animales atrapados"},
-	"sonar": {"nombre": "Sonar marino", "costo": 55, "txt": "Pulso 3D que revela basura, animales y rescates en el mapa"},
-	"pinzas": {"nombre": "Pinzas hidráulicas", "costo": 75, "txt": "Recoge barriles tóxicos, baterías y abre trampas pesadas"},
-	"linterna": {"nombre": "Linterna abisal", "costo": 85, "txt": "Ilumina la hoya azul y facilita descubrir fauna profunda"},
-	"aspiradora": {"nombre": "Red aspiradora", "costo": 95, "txt": "Duplica el alcance para barrer basura flotante y de superficie"},
+	"cepillo": {"nombre": "Cepillo de coral", "costo": 0, "txt": "Talla la mugre de los guardianes de piedra. Inés lo regala.", "donde": "isla", "modelo": "cepillo", "anim": "tallar"},
+	"cuchillo": {"nombre": "Cuchillo corta-redes", "costo": 60, "txt": "Corta redes fantasma, libera animales y sabotea aparejos.", "donde": "isla", "modelo": "cuchillo", "anim": "cortar"},
+	"sonar": {"nombre": "Sonar marino", "costo": 85, "txt": "Un pulso que revela basura, animales y rescates.", "donde": "isla", "modelo": "sonar_mano", "anim": "apuntar"},
+	"pinzas": {"nombre": "Pinzas hidráulicas", "costo": 170, "txt": "Levanta barriles y baterías, y abre trampas pesadas.", "donde": "isla", "modelo": "pinzas", "anim": "jalar"},
+	"aspiradora": {"nombre": "Aspiradora marina", "costo": 240, "txt": "Limpia un montón de basura de una sola pasada.", "donde": "isla", "modelo": "aspiradora", "anim": "apuntar"},
+	"linterna": {"nombre": "Linterna abisal", "costo": 90, "txt": "Alumbra cuevas y fosas, y ayuda a ver fauna profunda.", "donde": "faro", "modelo": "linterna", "anim": "apuntar"},
 }
+const TIENDAS := {"isla": {"nombre": "Taller de Inés", "quien": "ines"}, "faro": {"nombre": "Equipo de Bruno", "quien": "bruno"}}
 
+# basura: [sueltas, a flote, en la playa]. mugre: color del agua cuando la zona está sucia.
+const ZONAS := [
+	{"id": "bahia", "nombre": "Bahía del Barco", "c": Vector2(0, 8), "r": 34.0, "basura": [46, 14, 0], "montones": 3, "valor": 1},
+	{"id": "isla", "nombre": "Isla Coralina", "c": ISLA, "r": 26.0, "basura": [18, 12, 12], "montones": 2, "valor": 1},
+	{"id": "jardin", "nombre": "Jardín de Coral", "c": Vector2(36, -34), "r": 32.0, "basura": [50, 8, 0], "montones": 4, "valor": 1},
+	{"id": "pradera", "nombre": "Pradera del Este", "c": Vector2(-64, 18), "r": 32.0, "basura": [46, 8, 0], "montones": 3, "valor": 1},
+	{"id": "pato", "nombre": "Cabo del Pato", "c": PATO, "r": 24.0, "basura": [26, 4, 0], "montones": 2, "valor": 1},
+	{"id": "hoya", "nombre": "Hoya Azul", "c": HOYA, "r": 26.0, "basura": [40, 0, 0], "montones": 3, "valor": 2},
+	{"id": "faro", "nombre": "Isla del Faro", "c": FARO, "r": 30.0, "basura": [28, 12, 10], "montones": 2, "valor": 1},
+	{"id": "bosque", "nombre": "Bosque de Algas", "c": Vector2(-138, -70), "r": 42.0, "basura": [58, 8, 0], "montones": 4, "valor": 1},
+	{"id": "banco", "nombre": "Banco Pesquero", "c": Vector2(38, -160), "r": 42.0, "basura": [56, 16, 0], "montones": 4, "valor": 1},
+	{"id": "grutas", "nombre": "Las Grutas", "c": Vector2(98, 12), "r": 32.0, "basura": [40, 4, 0], "montones": 3, "valor": 1},
+	{"id": "naufragio", "nombre": "El Naufragio", "c": Vector2(-128, 118), "r": 38.0, "basura": [58, 4, 0], "montones": 4, "valor": 2},
+	{"id": "fosa", "nombre": "Fosa del Silencio", "c": Vector2(138, 138), "r": 48.0, "basura": [56, 0, 0], "montones": 4, "valor": 3},
+]
+# Boyas con canasta: descargan y sirven para viajar.
+const BOYAS := [
+	{"id": "boya_bosque", "nombre": "Boya del Bosque", "p": Vector2(-112, -46)},
+	{"id": "boya_banco", "nombre": "Boya del Banco", "p": Vector2(24, -118)},
+	{"id": "boya_grutas", "nombre": "Boya de las Grutas", "p": Vector2(76, 26)},
+	{"id": "boya_naufragio", "nombre": "Boya del Naufragio", "p": Vector2(-104, 98)},
+	{"id": "boya_fosa", "nombre": "Boya de la Fosa", "p": Vector2(112, 104)},
+]
+# Barreras de basura: tapan cada cueva hasta que las quitas.
+const MUROS := [
+	{"id": "muro_manaties", "nombre": "Barrera de basura", "cueva": "manaties", "herramienta": "cuchillo", "premio": 25, "txt": "¡Los manatíes salen a nadar por el bosque!"},
+	{"id": "muro_cristales", "nombre": "Barrera de basura", "cueva": "cristales", "herramienta": "cuchillo", "premio": 30, "txt": "La gruta está abierta. Se ve un brillo al fondo."},
+	{"id": "muro_luna", "nombre": "Barrera de la fosa", "cueva": "luna", "herramienta": "pinzas", "premio": 50, "txt": "La caverna respira. Algo canta bajito ahí dentro."},
+]
+
+# si: qué tiene que pasar para que la especie vuelva. [zona, % limpio], ["monumento", id], ["muro", id], ["flota", 3]
 const CRIATURAS := {
 	"payaso": {"nombre": "Pez payaso", "premio": 20, "rango": 8.0, "zona": "bahia", "dato": "Vive entre los tentáculos de la anémona. Su capa de moco lo protege de las picaduras."},
-	"tortuga": {"nombre": "Tortuga verde", "premio": 25, "rango": 11.0, "zona": "bahia", "dato": "Puede confundir una bolsa de plástico con una medusa y comérsela. Cada bolsa que recoges cuenta."},
-	"cirujano": {"nombre": "Pez cirujano azul", "premio": 30, "rango": 9.5, "zona": "pradera", "dato": "Tiene una espina afilada a cada lado de la cola, como un bisturí. De ahí viene su nombre."},
-	"mantarraya": {"nombre": "Mantarraya gigante", "premio": 35, "rango": 14.0, "zona": "pradera", "dato": "Planea bajo el mar como un ave y filtra plancton con la boca. Nunca deja de nadar."},
-	"medusa": {"nombre": "Medusa bioluminiscente", "premio": 35, "rango": 10.5, "zona": "hoya", "dato": "En las aguas profundas brilla con luz propia para ahuyentar depredadores y atraer alimento."},
-	"pulpo": {"nombre": "Pulpo de arrecife", "premio": 35, "rango": 9.0, "zona": "mural", "dato": "Tiene tres corazones y puede cambiar el color y la textura de su piel en un instante."},
-	"caballito": {"nombre": "Caballito de mar", "premio": 30, "rango": 8.5, "zona": "isla", "dato": "Se sujeta a las algas con su cola prensil. En su especie, el papá carga los huevos en su bolsa."},
-	"delfin": {"nombre": "Delfín nariz de botella", "premio": 40, "rango": 16.0, "zona": "bahia", "dato": "Respira aire en la superficie y usa ecos de sonido, igual que un sonar, para orientarse."},
-	"ballena": {"nombre": "Ballena jorobada", "premio": 60, "rango": 24.0, "zona": "pato", "dato": "Sus cantos viajan kilómetros bajo el océano. Un mar sin basura protege sus largas migraciones."},
-	"cangrejo": {"nombre": "Cangrejo de coral", "premio": 25, "rango": 8.0, "zona": "isla", "dato": "Camina de lado por la arena y limpia la playa comiendo restos orgánicos entre las rocas."},
-	"gaviota": {"nombre": "Gaviota costera", "premio": 25, "rango": 20.0, "zona": "isla", "dato": "Planea sobre las olas buscando peces. La basura flotante en la superficie es su mayor peligro."},
+	"dorado": {"nombre": "Pez dorado de arrecife", "premio": 15, "rango": 10.0, "zona": "bahia", "dato": "Nada en cardumen: muchos ojos juntos ven antes el peligro."},
+	"tortuga": {"nombre": "Tortuga verde", "premio": 25, "rango": 12.0, "zona": "bahia", "si": ["monumento", "tortuga"], "dato": "Puede confundir una bolsa de plástico con una medusa y comérsela. Cada bolsa que recoges cuenta."},
+	"cangrejo": {"nombre": "Cangrejo de coral", "premio": 25, "rango": 8.0, "zona": "isla", "dato": "Camina de lado y limpia la playa comiendo restos entre las rocas."},
+	"gaviota": {"nombre": "Gaviota costera", "premio": 25, "rango": 20.0, "zona": "isla", "dato": "Planea sobre las olas buscando peces. La basura flotante es su mayor peligro."},
+	"cirujano": {"nombre": "Pez cirujano azul", "premio": 30, "rango": 10.0, "zona": "jardin", "si": ["jardin", 15], "dato": "Tiene una espina afilada a cada lado de la cola, como un bisturí."},
+	"loro": {"nombre": "Pez loro", "premio": 30, "rango": 9.5, "zona": "jardin", "si": ["jardin", 35], "dato": "Muerde coral muerto y lo convierte en arena blanca. Muchas playas salieron de su pico."},
+	"leon": {"nombre": "Pez león", "premio": 35, "rango": 9.0, "zona": "jardin", "si": ["jardin", 60], "dato": "Sus espinas tienen veneno. Hermoso de lejos, y así conviene verlo."},
+	"mantarraya": {"nombre": "Mantarraya gigante", "premio": 35, "rango": 15.0, "zona": "pradera", "dato": "Planea como un ave y filtra plancton con la boca. Nunca deja de nadar."},
+	"globo": {"nombre": "Pez globo", "premio": 30, "rango": 8.5, "zona": "pradera", "si": ["pradera", 20], "dato": "Si se asusta, traga agua hasta ponerse redondo. Pocos quieren morder una pelota con espinas."},
+	"caballito": {"nombre": "Caballito de mar", "premio": 30, "rango": 8.5, "zona": "bosque", "si": ["bosque", 12], "dato": "Se sujeta con la cola. En su especie, el papá carga los huevos en su bolsa."},
+	"manati": {"nombre": "Manatí", "premio": 45, "rango": 13.0, "zona": "bosque", "si": ["muro", "muro_manaties"], "dato": "Come pasto marino casi ocho horas al día. Es pariente lejano del elefante."},
+	"foca": {"nombre": "Foca moteada", "premio": 40, "rango": 12.0, "zona": "faro", "si": ["faro", 20], "dato": "Sus bigotes sienten el rastro que un pez dejó en el agua hace medio minuto."},
+	"pulpo": {"nombre": "Pulpo de arrecife", "premio": 35, "rango": 9.0, "zona": "grutas", "dato": "Tiene tres corazones y cambia de color y textura en un instante."},
+	"morena": {"nombre": "Morena verde", "premio": 40, "rango": 9.0, "zona": "grutas", "si": ["grutas", 20], "dato": "Abre y cierra la boca para respirar, no para amenazar. Tiene una segunda mandíbula en la garganta."},
+	"delfin": {"nombre": "Delfín nariz de botella", "premio": 40, "rango": 17.0, "zona": "banco", "si": ["monumento", "delfin"], "dato": "Usa ecos de sonido para orientarse y se llama por su nombre con un silbido propio."},
+	"martillo": {"nombre": "Tiburón martillo", "premio": 50, "rango": 16.0, "zona": "banco", "si": ["flota", 3], "dato": "Su cabeza siente la electricidad de un pez enterrado. No le interesas tú: le interesan las rayas."},
+	"medusa": {"nombre": "Medusa bioluminiscente", "premio": 35, "rango": 11.0, "zona": "hoya", "dato": "Brilla con luz propia. No tiene cerebro ni corazón, y lleva 500 millones de años aquí."},
+	"nautilo": {"nombre": "Nautilo", "premio": 50, "rango": 9.0, "zona": "hoya", "si": ["hoya", 25], "dato": "Sube y baja llenando de gas las cámaras de su concha, como un submarino."},
+	"langosta": {"nombre": "Langosta espinosa", "premio": 35, "rango": 8.0, "zona": "naufragio", "si": ["naufragio", 15], "dato": "Migra caminando en fila india, una tocando la cola de la otra."},
+	"rape": {"nombre": "Rape abisal", "premio": 60, "rango": 10.0, "zona": "fosa", "dato": "La luz de su antena son bacterias que viven con él. Es su caña de pescar."},
+	"calamar": {"nombre": "Calamar gigante", "premio": 70, "rango": 18.0, "zona": "fosa", "si": ["fosa", 20], "dato": "Tiene los ojos más grandes del reino animal: del tamaño de un balón."},
+	"ballena": {"nombre": "Luna, la ballena jorobada", "premio": 150, "rango": 34.0, "zona": "bahia", "si": ["monumento", "ballena"], "dato": "Su canto viaja kilómetros. Es el que tu abuela oía desde la playa."},
 }
 
 const RESCATES := [
-	{"id": "rescate_tortuga", "criatura": "tortuga", "nombre": "Tortuga joven", "trampa": "trampa_anillos", "pos2": Vector2(-15, 17), "dy": 2.2, "herramienta": "", "premio": 45, "desc": "Atrapada en anillos de plástico cerca del barco. Puedes liberarla con las manos."},
-	{"id": "rescate_delfin", "criatura": "delfin", "nombre": "Delfín atrapado", "trampa": "trampa_red", "pos2": Vector2(22, 16), "dy": 0.0, "en_superficie": true, "herramienta": "cuchillo", "premio": 65, "desc": "Enredado en una red flotante en la superficie. Necesitas el cuchillo corta-redes."},
-	{"id": "rescate_mantarraya", "criatura": "mantarraya", "nombre": "Mantarraya enredada", "trampa": "trampa_red", "pos2": Vector2(-46, 12), "dy": 3.5, "herramienta": "cuchillo", "premio": 75, "desc": "Sus alas quedaron sujetas por una red fantasma sobre la pradera oeste."},
-	{"id": "rescate_pulpo", "criatura": "pulpo", "nombre": "Pulpo atrapado", "trampa": "trampa_anillos", "pos2": Vector2(44, -14), "dy": 1.3, "herramienta": "cuchillo", "premio": 70, "desc": "Atrapado entre anillos y cuerdas cerca del Jardín del Mural."},
-	{"id": "rescate_caballito", "criatura": "caballito", "nombre": "Caballito atrapado", "trampa": "trampa_red", "pos2": Vector2(-24, -46), "dy": 1.8, "herramienta": "pinzas", "premio": 80, "desc": "Atrapado bajo una trampa pesada cerca de Isla Coralina. Requiere pinzas hidráulicas."},
-	{"id": "rescate_medusa", "criatura": "tortuga", "nombre": "Tortuga abisal", "trampa": "trampa_red", "pos2": Vector2(54, 54), "dy": 3.0, "herramienta": "pinzas", "premio": 110, "desc": "Atrapada en una red lastrada dentro de la Hoya Azul. Requiere traje y pinzas."},
+	{"id": "rescate_tortuga", "criatura": "tortuga", "nombre": "Coco, la tortuga joven", "trampa": "trampa_anillos", "pos2": Vector2(-15, 19), "dy": 2.2, "herramienta": "", "premio": 20, "desc": "Atrapada en anillos de plástico cerca del barco. Se puede liberar con las manos."},
+	{"id": "rescate_mantarraya", "criatura": "mantarraya", "nombre": "Sombra, la mantarraya", "trampa": "trampa_red", "pos2": Vector2(-56, 10), "dy": 3.5, "herramienta": "cuchillo", "premio": 30, "desc": "Una red fantasma le sujeta las alas sobre la pradera."},
+	{"id": "rescate_foca", "criatura": "foca", "nombre": "Bruma, la foca", "trampa": "trampa_red", "pos2": Vector2(104, -72), "dy": 0.0, "en_superficie": true, "herramienta": "cuchillo", "premio": 35, "desc": "Flota enredada cerca del faro. Bruno la oye llorar de noche."},
+	{"id": "rescate_pulpo", "criatura": "pulpo", "nombre": "Ocho, el pulpo", "trampa": "trampa_anillos", "pos2": Vector2(110, 13), "dy": 1.5, "herramienta": "", "premio": 30, "desc": "Quedó encerrado en la Gruta de los Cristales con un montón de anillos."},
+	{"id": "rescate_delfin", "criatura": "delfin", "nombre": "Chispa, el delfín", "trampa": "trampa_red", "pos2": Vector2(60, -140), "dy": 0.0, "en_superficie": true, "herramienta": "cuchillo", "premio": 40, "desc": "La flota de Barrales lo dejó enredado en la superficie."},
+	{"id": "rescate_caballito", "criatura": "caballito", "nombre": "Rizo, el caballito", "trampa": "trampa_red", "pos2": Vector2(-22, -56), "dy": 1.8, "herramienta": "pinzas", "premio": 45, "desc": "Bajo una trampa pesada, al sur de Isla Coralina. Pide pinzas."},
+	{"id": "rescate_abisal", "criatura": "tortuga", "nombre": "Abuela, la tortuga vieja", "trampa": "trampa_red", "pos2": Vector2(54, 54), "dy": 3.0, "herramienta": "pinzas", "premio": 60, "desc": "En el fondo de la Hoya Azul, sujeta por una red con plomos."},
+	{"id": "rescate_lucero", "criatura": "ballena", "nombre": "Lucero, la cría de Luna", "trampa": "trampa_red", "pos2": Vector2(168, 168), "dy": 6.5, "herramienta": "cuchillo", "premio": 100, "desc": "La cría de Luna, atrapada en la caverna más honda. Por eso su madre dejó de cantar."},
 ]
 
-const ZONAS := [
-	{"id": "bahia", "nombre": "Bahía del Barco", "c": Vector2(0, 10), "r": 32.0},
-	{"id": "isla", "nombre": "Isla Coralina", "c": ISLA, "r": 28.0},
-	{"id": "mural", "nombre": "Jardín del Mural", "c": Vector2(34, -32), "r": 34.0},
-	{"id": "pradera", "nombre": "Pradera Oeste", "c": Vector2(-56, 16), "r": 36.0},
-	{"id": "pato", "nombre": "Cabo del Pato", "c": PATO, "r": 32.0},
-	{"id": "hoya", "nombre": "Hoya Azul", "c": HOYA, "r": 34.0},
+const FLOTA := [
+	{"id": "gaviota_negra", "nombre": "La Gaviota Negra", "p": Vector2(20, -148), "giro": 0.6},
+	{"id": "la_deuda", "nombre": "La Deuda", "p": Vector2(56, -166), "giro": 2.4},
+	{"id": "el_codicioso", "nombre": "El Codicioso", "p": Vector2(26, -182), "giro": -1.7},
+]
+const SABOTAJES := {
+	"red": {"nombre": "Cortar la red", "herramienta": "cuchillo", "off": Vector3(0, -5.2, 5.4)},
+	"jaula": {"nombre": "Abrir la jaula", "herramienta": "", "off": Vector3(3.6, 0, -1.0)},
+	"helice": {"nombre": "Trabar la hélice", "herramienta": "", "off": Vector3(0, -1.6, -7.2)},
+}
+
+# ---------- Los siete guardianes ----------
+# tipo: barriles (empujar), corriente (deslizarse y juntar notas) o tubos (girar tuberías).
+const MONUMENTOS := [
+	{"id": "tortuga", "nombre": "Guardián Tortuga", "nota": "do", "p": Vector2(38, -36), "giro": -0.82, "modelo": "tortuga", "premio": 30, "tipo": "barriles",
+	"recuerdo": "Los primeros habitantes tallaron siete guardianes para darle las gracias al mar. Cada uno guarda una nota de la canción de Luna.",
+	"vuelve": "Las tortugas volvieron a la bahía",
+	"salas": [
+		{"pista": "Los barriles se hunden. Empújalo hasta que caiga en su placa.", "f": ["#########", "#P......#", "#...B...#", "#..###..#", "#.......#", "#.......#", "##......#", "#.......#", "#.....x.#", "#########"]},
+		{"pista": "Solo puedes empujar, no jalar. Si te atoras, deshaz.", "f": ["#########", "#......P#", "#...#...#", "#..B....#", "#..#....#", "#..#..###", "#.#...###", "#.#.##..#", "#.#.....#", "#...Bx.x#", "#########"]}]},
+	{"id": "caballito", "nombre": "Guardián Caballito", "nota": "re", "p": Vector2(-140, -84), "giro": 0.9, "modelo": "caballito", "premio": 35, "tipo": "corriente",
+	"recuerdo": "Cada invierno, Luna cantaba frente a la isla y el agua se encendía de azul. La gente dejaba las redes en casa esa noche.",
+	"vuelve": "Los caballitos volvieron a sujetarse de las algas",
+	"salas": [
+		{"pista": "La corriente te arrastra hasta topar con algo. Junta todas las notas.", "f": ["#########", "#.#..*..#", "###.##.##", "#.......#", "#......*#", "#.......#", "#....#P.#", "#########"]},
+		{"pista": "Piensa dónde te vas a detener antes de moverte.", "f": ["##########", "#.#.....##", "##.......#", "#........#", "#*##...*.#", "#.###..#.#", "#*.......#", "#..##P...#", "##########"]}]},
+	{"id": "pulpo", "nombre": "Guardián Pulpo", "nota": "mi", "p": Vector2(119, 12), "giro": -1.75, "modelo": "pulpo", "premio": 45, "tipo": "tubos",
+	"recuerdo": "Un año construyeron una fábrica río arriba. Dijeron que el mar era muy grande para notarlo.",
+	"vuelve": "La gruta volvió a brillar",
+	"salas": [
+		{"pista": "Gira las tuberías para que el agua limpia cruce de lado a lado.", "an": 5, "al": 4, "e": 2, "s": 1, "ini": "e7a673b6a3a35955ca56", "sol": "7753737356ac53553aa9"},
+		{"pista": "El agua entra por la izquierda y sale por la derecha.", "an": 6, "al": 5, "e": 1, "s": 2, "ini": "a55acc36c6a6a96c9335663bb6ccd3", "sol": "555533c336ac5333c33ac697733973"}]},
+	{"id": "delfin", "nombre": "Guardián Delfín", "nota": "fa", "p": Vector2(46, -152), "giro": 2.6, "modelo": "delfin", "premio": 55, "tipo": "barriles",
+	"recuerdo": "Llegaron barcos con redes de kilómetros. Los delfines gritaban por la noche y nadie en tierra supo qué era ese ruido.",
+	"vuelve": "Una manada de delfines juega alrededor de tu barco",
+	"salas": [
+		{"pista": "Las boyas flotan. Llévalas hasta su campana, arriba.", "f": ["#########", "#.....o.#", "#....##.#", "#.....o.#", "#..#P..##", "#.####.##", "##...b.##", "#......##", "#..##...#", "#..b....#", "#########"]},
+		{"pista": "Lo pesado baja, lo ligero sube.", "f": ["#########", "#.....o.#", "#.#.....#", "#.#.B...#", "#.#.###.#", "#.#..#..#", "#...###.#", "#.....b.#", "#.##..###", "#..P.x..#", "#########"]}]},
+	{"id": "cangrejo", "nombre": "Guardián Cangrejo", "nota": "sol", "p": Vector2(-112, 126), "giro": -2.2, "modelo": "cangrejo", "premio": 65, "tipo": "corriente",
+	"recuerdo": "La noche en que se hundió La Esperanza, Luna guió a ocho marineros hasta la playa. El noveno volvió por la bitácora.",
+	"vuelve": "Las langostas hicieron su casa en el naufragio",
+	"salas": [
+		{"pista": "Tres notas. Usa las paredes a tu favor.", "f": ["###########", "#.##.#....#", "#.........#", "##........#", "#.*.#*...##", "#.###.##..#", "#.##..##.P#", "#...*###..#", "###########"]},
+		{"pista": "La bodega del barco, inundada. Cuatro notas.", "f": ["############", "####.##...##", "#.P..#...#.#", "#.....#..#.#", "###.#...#..#", "#.....#....#", "#........*.#", "##*....*..##", "#..*##.#...#", "############"]}]},
+	{"id": "medusa", "nombre": "Guardián Medusa", "nota": "la", "p": Vector2(64, 66), "giro": -2.4, "modelo": "medusa", "premio": 75, "tipo": "tubos",
+	"recuerdo": "Luna tuvo una cría. La llamaron Lucero. Una red a la deriva los separó en la fosa, y desde entonces no cantó más.",
+	"vuelve": "La Hoya Azul se llenó de luces",
+	"salas": [
+		{"pista": "Más presión, más tuberías.", "an": 7, "al": 5, "e": 3, "s": 2, "ini": "3555559565593a3339559a5933eb3ce6939", "sol": "6aaaaac56aac35396c553aa939773373333"},
+		{"pista": "Sigue el agua desde la entrada: cada giro cuenta.", "an": 8, "al": 6, "e": 5, "s": 5, "ini": "956337bd693955c9366cc6c5665acc9aac99c3639c9aa53a", "sol": "6ac6c7773c39553333c693356c556c35539393c39335553a"}]},
+	{"id": "ballena", "nombre": "Guardiana Ballena", "nota": "si", "p": Vector2(154, 167), "giro": -2.5, "modelo": "ballena", "premio": 150, "tipo": "barriles",
+	"recuerdo": "La última nota no estaba en la piedra. La tenía Lucero.",
+	"vuelve": "Luna volvió",
+	"salas": [
+		{"pista": "Dos barriles y una boya.", "f": ["#########", "#.b....o#", "#.......#", "#.......#", "#.B.P...#", "#.#...###", "#.#.....#", "#...#...#", "#.......#", "#.B..x.x#", "#########"]},
+		{"pista": "El último sello. Tú también puedes sostener un barril.", "f": ["#########", "#o.bo...#", "###.P####", "#.....b.#", "#...B...#", "#...#...#", "#.....###", "#....####", "#..####.#", "#..B..xx#", "#########"]}]},
+]
+const MAQUINITA := {"id": "arcade", "nombre": "MAREA 1987", "tipo": "corriente", "premio": 60, "salas": [
+	{"pista": "Una maquinita hundida con un crédito adentro. Junta las cinco notas.", "f": ["###########", "#*....#...#", "#.#.*...#*#", "#........##", "##........#", "#..**..#..#", "#P........#", "#....#....#", "###########"]}]}
+
+# ---------- Historia ----------
+const GENTE := {
+	"nilo": {"nombre": "Nilo", "foto": "buzo", "color": "#d99a00"},
+	"ines": {"nombre": "Inés", "foto": "ines", "color": "#c2452f"},
+	"bruno": {"nombre": "Bruno", "foto": "bruno", "color": "#1f6fa8"},
+	"lia": {"nombre": "Lía", "foto": "lia", "color": "#1c8a63"},
+	"barrales": {"nombre": "Julián Barrales", "foto": "barrales", "color": "#5a4a78"},
+	"guardian": {"nombre": "Memoria del guardián", "foto": "", "color": "#4c7a72"},
+	"abuela": {"nombre": "Grabación de la abuela", "foto": "", "color": "#7a5a3a"},
+}
+const CAPITULOS := ["El mar en silencio", "Los encerrados", "El farero", "La flota de Barrales", "Lo que esconde el naufragio", "La canción de Luna"]
+const PROLOGO := [
+	["abuela", "Cuando era niña, en Isla Coralina el mar cantaba. Una ballena llamada Luna venía cada invierno y el agua se encendía de azul."],
+	["abuela", "Si algún día vas, lleva esta grabadora. Quiero volver a oírla."],
+	["nilo", "Abuela, ya llegué. Traje la grabadora y el traje de buzo."],
+	["nilo", "Pero aquí abajo no se oye nada. Y no se ve nada. Todo está lleno de basura."],
+	["nilo", "Si Luna se fue por esto, entonces por aquí empiezo."],
+]
+# Cada paso es objetivo, requisito y premio a la vez. Se cumplen por estado, así que nunca se atoran:
+# lo que ya hiciste antes cuenta. dialogo: se oye al cumplirlo. da: lo que recibes.
+const HISTORIA := [
+	{"id": "primeras", "cap": 0, "t": "basura", "n": 6, "txt": "Recoge 6 piezas de basura en la bahía"},
+	{"id": "descarga", "cap": 0, "t": "descarga", "n": 1, "txt": "Descarga la basura en tu barco", "dialogo": [
+		["nilo", "Seis piezas y el agua ya se ve distinta. En la isla hay humo de una chimenea. ¿Vivirá alguien?"]]},
+	{"id": "ines1", "cap": 0, "t": "habla", "quien": "ines", "txt": "Nada a Isla Coralina y habla con Inés", "da": {"herramienta": "cepillo"}, "dialogo": [
+		["ines", "¡Un buzo! Pensé que ya nadie venía. Soy Inés. Arreglo lo que el mar me trae, que últimamente es pura basura."],
+		["nilo", "Vengo buscando a Luna, la ballena que cantaba."],
+		["ines", "Uy, criatura. Luna no canta desde hace treinta años. Pero su canción está guardada: siete guardianes de piedra, una nota en cada uno."],
+		["ines", "Están tan sucios que ni se les ve la cara. Ten, mi cepillo de coral. Fue de mi hijo Tomás."],
+		["ines", "Pasa por el taller cuando tengas monedas. Todo lo que te haga falta para limpiar, yo lo fabrico."]]},
+	{"id": "coco", "cap": 0, "t": "rescate", "que": "rescate_tortuga", "txt": "Hay una tortuga atrapada cerca del barco. ¡Libérala!"},
+	{"id": "z_jardin", "cap": 0, "t": "zona", "que": "jardin", "n": 12, "txt": "Limpia el Jardín de Coral", "dialogo": [
+		["nilo", "Debajo de tanta bolsa había una cara de piedra. Creo que me está mirando."]]},
+	{"id": "m_tortuga", "cap": 0, "t": "monumento", "que": "tortuga", "txt": "Limpia al Guardián Tortuga en el Jardín de Coral", "dialogo": [
+		["nilo", "Abuela, ¿oíste eso? Fue una sola nota. Pero sonó."]]},
+	{"id": "cuchillo", "cap": 1, "t": "herramienta", "que": "cuchillo", "txt": "Consigue el cuchillo en el taller de Inés"},
+	{"id": "z_pradera", "cap": 1, "t": "zona", "que": "pradera", "n": 12, "txt": "Limpia la Pradera del Este", "dialogo": [
+		["nilo", "Hay algo grande enredado ahí. Todavía se mueve."]]},
+	{"id": "sombra", "cap": 1, "t": "rescate", "que": "rescate_mantarraya", "txt": "Corta la red que atrapa a la mantarraya de la pradera", "dialogo": [
+		["nilo", "Se fue nadando hacia el este y miró para atrás. ¿Quiere que la siga?"]]},
+	{"id": "manaties", "cap": 1, "t": "muro", "que": "muro_manaties", "txt": "Rompe la barrera de basura del Bosque de Algas", "dialogo": [
+		["nilo", "Estaban ahí dentro. Toda una familia. Se escondieron de la basura y la basura les cerró la puerta."],
+		["nilo", "¿Cuántos más habrá encerrados?"]]},
+	{"id": "m_caballito", "cap": 1, "t": "monumento", "que": "caballito", "txt": "Limpia al Guardián Caballito en el Bosque de Algas"},
+	{"id": "bruno1", "cap": 2, "t": "habla", "quien": "bruno", "txt": "Una luz se enciende al suroeste. Ve a la Isla del Faro", "da": {"mejora": ["traje", 1]}, "dialogo": [
+		["bruno", "Alto ahí. ¿Eres de la flota?"],
+		["nilo", "Soy quien está limpiando la bahía."],
+		["bruno", "Ah. Entonces eres la razón por la que anoche vi peces desde el faro. Bruno, farero. O lo que queda de uno."],
+		["bruno", "Fui buzo de rescate. Ten mi traje viejo: aguanta 45 metros. Lo demás te lo vendo barato, que el faro no se pinta solo."],
+		["bruno", "Al norte hay una gruta que brillaba de noche. Se apagó cuando la taparon con basura."]]},
+	{"id": "z_faro", "cap": 2, "t": "zona", "que": "faro", "n": 12, "txt": "Limpia las aguas del faro", "dialogo": [
+		["bruno", "Hoy la luz llegó hasta el fondo. Hacía años que no veía mi propia ancla."]]},
+	{"id": "linterna", "cap": 2, "t": "herramienta", "que": "linterna", "txt": "Consigue la linterna con Bruno, en el faro"},
+	{"id": "gruta", "cap": 2, "t": "muro", "que": "muro_cristales", "txt": "Abre la Gruta de los Cristales"},
+	{"id": "ocho", "cap": 2, "t": "rescate", "que": "rescate_pulpo", "txt": "Hay alguien atrapado dentro de la gruta"},
+	{"id": "m_pulpo", "cap": 2, "t": "monumento", "que": "pulpo", "txt": "Limpia al Guardián Pulpo al fondo de la gruta", "dialogo": [
+		["bruno", "¡Aquí el faro! Desde arriba se ve la gruta encendida. Y se ve otra cosa: tres barcos sin luces, al sur."],
+		["bruno", "Hay alguien esperándote en tu barco. Dice que es bióloga."]]},
+	{"id": "lia1", "cap": 3, "t": "habla", "quien": "lia", "txt": "Sube a tu barco y habla con Lía", "dialogo": [
+		["lia", "Hola, soy Lía. Llevo dos años siguiendo a esos tres barcos. Pescan de noche, con redes prohibidas."],
+		["lia", "El jefe se llama Julián Barrales. Lo he denunciado siete veces. Para cuando llega la patrulla, ya se fueron."],
+		["nilo", "¿Y si esta vez no pueden irse?"],
+		["lia", "Me caes bien. Corta sus redes, abre sus jaulas y traba sus hélices. Yo llamo a la patrulla. Y que no te toque el reflector."]]},
+	{"id": "flota", "cap": 3, "t": "flota", "n": 3, "txt": "Sabotea los tres barcos del Banco Pesquero", "dialogo": [
+		["barrales", "¡¿Quién anda ahí abajo?! ¡Esas redes valen más que todo tu barco!"],
+		["nilo", "Hay un delfín enredado en una. ¿Cuánto vale él?"],
+		["barrales", "El mar no perdona a nadie, buzo. A mí me quitó a mi hermano. Yo solo le cobro."],
+		["lia", "¡La patrulla viene en camino! Se van remolcados. ¡Lo lograste!"]]},
+	{"id": "chispa", "cap": 3, "t": "rescate", "que": "rescate_delfin", "txt": "Libera al delfín que dejó la flota"},
+	{"id": "m_delfin", "cap": 3, "t": "monumento", "que": "delfin", "txt": "Limpia al Guardián Delfín en el Banco Pesquero"},
+	{"id": "pinzas", "cap": 4, "t": "herramienta", "que": "pinzas", "txt": "Consigue las pinzas en el taller de Inés", "dialogo": [
+		["ines", "¿Barrales? ¿Julián Barrales? Es mi hijo mayor. Hace treinta años que no me habla."],
+		["ines", "La noche del naufragio perdí a Tomás en el mar y a Julián en tierra. Busca en La Esperanza. Su bitácora debe seguir ahí."]]},
+	{"id": "pecio", "cap": 4, "t": "zona", "que": "naufragio", "n": 14, "txt": "Limpia el naufragio para poder entrar"},
+	{"id": "bitacora", "cap": 4, "t": "objeto", "que": "bitacora", "txt": "Encuentra la bitácora de La Esperanza", "dialogo": [
+		["nilo", "«Se rompió el casco. Una ballena nos empuja hacia la playa. Ya bajaron los ocho.»"],
+		["nilo", "«Vuelvo por la bitácora para que mi madre y Julián sepan que no fue culpa del mar. Fue una red a la deriva en la hélice. Tomás.»"]]},
+	{"id": "ines2", "cap": 4, "t": "habla", "quien": "ines", "txt": "Llévale la bitácora a Inés", "dialogo": [
+		["ines", "...Una red. No fue el mar. Fue una red tirada."],
+		["ines", "Julián lleva treinta años castigando al mar por algo que hicimos nosotros. Se la voy a leer yo misma."],
+		["ines", "Gracias, Nilo. Tomás te habría enseñado a silbar bajo el agua."]]},
+	{"id": "m_cangrejo", "cap": 4, "t": "monumento", "que": "cangrejo", "txt": "Limpia al Guardián Cangrejo junto al naufragio"},
+	{"id": "barrales1", "cap": 5, "t": "habla", "quien": "barrales", "txt": "Alguien te espera en el muelle del faro", "da": {"mejora": ["traje", 2]}, "dialogo": [
+		["barrales", "No vengo a pelear. Mi madre me leyó la bitácora."],
+		["barrales", "Treinta años tirando redes, y a mi hermano lo mató una red. Yo hice esto. Todo esto."],
+		["nilo", "Entonces ayúdame a deshacerlo."],
+		["barrales", "Hay una cría de ballena en la fosa. La oigo en el radio desde hace meses y me daba vergüenza decirlo. Ten, este traje llega a 62 metros."],
+		["barrales", "Para la caverna necesitas más. Bruno sabe reforzarlo. Yo voy a sacar redes, no a echarlas."]]},
+	{"id": "z_hoya", "cap": 5, "t": "zona", "que": "hoya", "n": 14, "txt": "Limpia la Hoya Azul", "dialogo": [
+		["lia", "Estoy grabando desde el barco. Allá abajo se está encendiendo algo."]]},
+	{"id": "m_medusa", "cap": 5, "t": "monumento", "que": "medusa", "txt": "Limpia al Guardián Medusa en la Hoya Azul"},
+	{"id": "traje3", "cap": 5, "t": "mejora", "que": "traje", "n": 3, "txt": "Refuerza el traje con Bruno para bajar a 85 m"},
+	{"id": "fosa", "cap": 5, "t": "muro", "que": "muro_luna", "txt": "Abre la Caverna de Luna, en la Fosa del Silencio"},
+	{"id": "lucero", "cap": 5, "t": "rescate", "que": "rescate_lucero", "txt": "Libera a Lucero", "dialogo": [
+		["nilo", "Tranquilo, Lucero. Ya casi. Tu mamá te está buscando."]]},
+	{"id": "m_ballena", "cap": 5, "t": "monumento", "que": "ballena", "txt": "Limpia a la última guardiana", "dialogo": [
+		["nilo", "Siete notas. Lucero las está cantando todas."],
+		["lia", "¡Nilo, sube! ¡Todos los hidrófonos se volvieron locos! ¡Algo enorme entra a la bahía!"],
+		["ines", "Es ella. Es Luna. Julián, ven, mira."],
+		["barrales", "...Había olvidado cómo sonaba."],
+		["nilo", "Abuela, ya la tengo grabada. Escucha."],
+		["abuela", "El mar canta otra vez."]]},
+]
+const EPILOGO := "Luna y Lucero nadan en la bahía. El mar sigue siendo tuyo para terminar de limpiarlo."
+
+const MENSAJES := [
+	{"p": Vector2(12, 34), "txt": "«Si encuentras esta botella, recíclala. Es la número 400 que tiro. Perdón. —Un turista»"},
+	{"p": Vector2(-60, 40), "txt": "«Querido mar: hoy Tomás me enseñó a flotar. Dice que solo hay que confiar. —Julián, 9 años»"},
+	{"p": Vector2(-160, -96), "txt": "«Los manatíes vienen cuando toco la armónica. No se lo digan a nadie. —Bruno»"},
+	{"p": Vector2(146, -64), "txt": "«Día 212 en el faro. Conté 212 bolsas. Mañana cuento estrellas. —Bruno»"},
+	{"p": Vector2(74, -182), "txt": "«Lista de la flota: redes, hielo, café. Remordimientos no, que pesan. —J. B.»"},
+	{"p": Vector2(-148, 140), "txt": "«Capitán: el cocinero jura que vio un pato gigante con corona. Suspendan el ron. —La Esperanza»"},
+	{"p": Vector2(84, 40), "txt": "«Los cristales de la gruta repiten lo que les cantas. Llevo una hora con la misma canción. —Lía»"},
+	{"p": Vector2(104, 160), "txt": "«Aquí el sonido tarda en volver. A veces lo que vuelve no es mi voz. —Expedición Fosa, 1994»"},
 ]
 
 const RETOS := [
 	{"id": "limpia_20", "nombre": "Primera marea", "desc": "Recoge 20 piezas de basura", "meta": 20, "tipo": "basura", "premio": 35},
+	{"id": "limpia_150", "nombre": "Marea alta", "desc": "Recoge 150 piezas de basura", "meta": 150, "tipo": "basura", "premio": 120},
+	{"id": "limpia_400", "nombre": "Mar abierto", "desc": "Recoge 400 piezas de basura", "meta": 400, "tipo": "basura", "premio": 300},
+	{"id": "montones_5", "nombre": "Manos a la obra", "desc": "Deshaz 5 montones de basura", "meta": 5, "tipo": "montones", "premio": 60},
+	{"id": "montones_20", "nombre": "Mudanza submarina", "desc": "Deshaz 20 montones de basura", "meta": 20, "tipo": "montones", "premio": 180},
 	{"id": "primer_rescate", "nombre": "Ángel del arrecife", "desc": "Libera a tu primer animal atrapado", "meta": 1, "tipo": "rescates", "premio": 40},
-	{"id": "salir_mar", "nombre": "Tierra firme", "desc": "Sal del mar y pisa la Isla Coralina o el barco", "meta": 1, "tipo": "superficie", "premio": 30},
-	{"id": "herramientas_3", "nombre": "Taller completo", "desc": "Compra 3 herramientas marinas", "meta": 3, "tipo": "herramientas", "premio": 55},
-	{"id": "rescata_todos", "nombre": "Guardia oceánica", "desc": "Libera a los 6 animales atrapados", "meta": 6, "tipo": "rescates", "premio": 140},
-	{"id": "fauna_8", "nombre": "Biólogo marino", "desc": "Descubre 8 especies distintas", "meta": 8, "tipo": "criaturas", "premio": 100},
+	{"id": "rescata_todos", "nombre": "Guardia oceánica", "desc": "Libera a los 8 animales atrapados", "meta": 8, "tipo": "rescates", "premio": 200},
+	{"id": "salir_mar", "nombre": "Tierra firme", "desc": "Sal del mar y pisa una isla o el barco", "meta": 1, "tipo": "superficie", "premio": 30},
+	{"id": "guardianes_3", "nombre": "Tres notas", "desc": "Despierta a 3 guardianes de piedra", "meta": 3, "tipo": "monumentos", "premio": 90},
+	{"id": "guardianes_7", "nombre": "La canción completa", "desc": "Despierta a los 7 guardianes", "meta": 7, "tipo": "monumentos", "premio": 300},
+	{"id": "herramientas_6", "nombre": "Taller completo", "desc": "Consigue las 6 herramientas", "meta": 6, "tipo": "herramientas", "premio": 100},
+	{"id": "fauna_8", "nombre": "Cuaderno de campo", "desc": "Descubre 8 especies distintas", "meta": 8, "tipo": "criaturas", "premio": 100},
+	{"id": "fauna_todas", "nombre": "Biología marina", "desc": "Descubre las 23 especies", "meta": 23, "tipo": "criaturas", "premio": 400},
+	{"id": "flota", "nombre": "Pesca cero", "desc": "Sabotea los 3 barcos de la flota", "meta": 3, "tipo": "flota", "premio": 120},
+	{"id": "boyas_5", "nombre": "Red de boyas", "desc": "Encuentra las 5 boyas de descarga", "meta": 5, "tipo": "boyas", "premio": 90},
+	{"id": "mensajes_8", "nombre": "Cartero del mar", "desc": "Lee los 8 mensajes en botella", "meta": 8, "tipo": "mensajes", "premio": 150},
+	{"id": "guinos", "nombre": "¿Eso era un pato?", "desc": "Encuentra 2 cosas que no deberían estar aquí", "meta": 2, "tipo": "guinos", "premio": 80},
 ]
-
-const MURAL := {
-	"nombre": "El mural del coral", "premio": 60, "pos": Vector2(34, -32), "giro": -0.82,
-	"salas": [
-		{"pista": "Los barriles se hunden. Empújalo hasta que caiga en su placa.", "f": ["#########", "#P......#", "#...B...#", "#..###..#", "#.......#", "#.......#", "##......#", "#.......#", "#.....x.#", "#########"]},
-		{"pista": "Solo puedes empujar, no jalar. Si te atoras, deshaz.", "f": ["#########", "#......P#", "#...#...#", "#..B....#", "#..#....#", "#..#..###", "#.#...###", "#.#.##..#", "#.#.....#", "#...Bx.x#", "#########"]},
-	],
-}
+static func de(lista: Array, id: String) -> Dictionary:
+	for q in lista:
+		if q.id == id: return q
+	return {}
+static func cuevas() -> Array: return load("res://mundo/cuevas.json").data

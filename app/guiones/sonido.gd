@@ -29,11 +29,14 @@ func _ready() -> void:
 		add_child(par[0])
 	mar.play()
 
-func toca(n: String) -> void:
+func nota(i: int, espera := 0.0) -> void: # do re mi... con el mismo sonido, más agudo
+	if espera > 0.0: await get_tree().create_timer(espera).timeout
+	toca("descubre", pow(2.0, [0, 2, 4, 5, 7, 9, 11, 12][clampi(i, 0, 7)] / 12.0) * .8)
+func toca(n: String, tono := 1.0) -> void:
 	if not fx.has(n): return
 	for v in voces:
 		if not v.playing:
-			v.stream = fx[n]
+			v.stream = fx[n]; v.pitch_scale = tono
 			v.play()
 			return
 

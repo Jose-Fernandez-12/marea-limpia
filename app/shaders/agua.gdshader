@@ -1,6 +1,6 @@
 shader_type spatial;
 // Un solo efecto para todo lo sencillo: cada programa extra alarga la carga en el teléfono.
-// tipo: 0 fondo/cielo, 1 superficie, 2 rayo de luz, 3 plancton, 4 dibujo del mural, 5 sombra, 6 burbuja, 7 sonar/SOS
+// tipo: 0 fondo/cielo, 1 superficie, 2 rayo de luz, 3 plancton, 4 dibujo del mural, 5 sombra, 6 burbuja, 7 sonar/SOS, 8 reflector
 render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, shadows_disabled;
 global uniform vec4 horizonte; // color del agua en este punto y cantidad de luz
 uniform int tipo = 0;
@@ -8,6 +8,8 @@ uniform sampler2D caustica : repeat_enable, filter_linear_mipmap;
 uniform sampler2D dibujo : source_color, repeat_disable, filter_nearest;
 uniform float fuerza = 0.1;
 uniform float fase = 0.0;
+uniform sampler2D vida : filter_linear, repeat_disable, hint_default_white;
+uniform float lado = 576.0;
 varying vec3 v; varying vec3 wp; varying vec3 ln; varying float a;
 
 float h21(vec2 p) {
@@ -115,8 +117,9 @@ void fragment() {
 		float ks = (s1 + s2) * 0.5;
 		vec3 wn = normalize(vec3(-o.x * 2.4 + (s1 - s2) * 0.30, 1.0, -o.y * 2.4 + (s2 - 0.5) * 0.22));
 		float fres = pow(1.0 - clamp(dot(wn, vd), 0.0, 1.0), 3.2);
-		vec3 c_prof = vec3(0.030, 0.43, 0.52) + vec3(0.03, 0.14, 0.16) * ks;
-		vec3 c_ref = vec3(0.30, 0.78, 0.94);
+		float lv = smoothstep(0.1, 0.8, texture(vida, wp.xz / lado + 0.5).r);
+		vec3 c_prof = mix(vec3(0.115, 0.165, 0.055) + vec3(0.06, 0.07, 0.03) * ks, vec3(0.030, 0.43, 0.52) + vec3(0.03, 0.14, 0.16) * ks, lv);
+		vec3 c_ref = mix(vec3(0.36, 0.50, 0.40), vec3(0.30, 0.78, 0.94), lv);
 		vec3 c_sup = mix(c_prof, c_ref, clamp(fres * 0.85 + 0.12, 0.0, 1.0));
 		float cresta = smoothstep(0.085, 0.160, o.z) * smoothstep(0.45, 0.85, ks);
 		c_sup = mix(c_sup, vec3(0.88, 0.98, 0.99), cresta * 0.55);
@@ -178,6 +181,9 @@ void fragment() {
 			c = mix(base_c, hi_c, clamp(fres * 0.75 + banda * 0.45, 0.0, 1.0));
 			al = clamp(m * fuerza, 0.0, 0.95);
 		}
+	} else if (tipo == 8) { // cono de luz de los pesqueros
+		float f = abs(dot(normalize(NORMAL), normalize(VIEW)));
+		c = mix(vec3(1.0, 0.93, 0.62), vec3(1.0, 0.25, 0.15), fase); al = pow(f, 1.6) * fuerza * smoothstep(1.0, 0.35, UV.y * 2.0 - 0.3) + 0.05 * fuerza;
 	} else {
 		c = vec3(0.85, 1.0, 1.0); al = 0.18 + 0.6 * pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 2.0);
 		al *= smoothstep(1.2, 3.2, length(wp - CAMERA_POSITION_WORLD)) * smoothstep(0.12, -0.08, wp.y); // de cerca o fuera del agua se desvanece

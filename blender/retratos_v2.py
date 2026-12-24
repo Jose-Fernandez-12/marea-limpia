@@ -15,19 +15,12 @@ TEXTURAS = os.path.join(AQUI, '..', 'app', 'texturas')
 os.makedirs(TEXTURAS, exist_ok=True)
 
 # (azimut_deg, elevacion_deg, zoom, cuadro_pose_o_None, pista_anim_o_None)
-CRIATURAS_11 = {
-    'payaso':     (50, 13, 1.06, None, None),
-    'tortuga':    (42, 22, 1.06, 12, 'nadar'),
-    'cirujano':   (52, 12, 1.08, None, None),
-    'mantarraya': (36, 30, 1.08, 10, 'nadar'),
-    'medusa':     (32, 10, 0.76, None, None),
-    'pulpo':      (24, 22, 1.04, None, None),
-    'caballito':  (56, 10, 0.76, None, None),
-    'delfin':     (50, 14, 1.12, 8, 'nadar'),
-    'ballena':    (48, 18, 1.15, 12, 'nadar'),
-    'cangrejo':   (24, 28, 1.08, None, None),
-    'gaviota':    (38, 24, 1.06, 0, 'volar'),
-}
+CRIATURAS_11 = {n: (az, el, z*(.95 if n in ('ines','bruno','lia','barrales') else .82 if n not in ('morena','martillo','calamar') else .74), None, None) for n, az, el, z in (
+    ('payaso', 58, 8, 1.2), ('cirujano', 60, 8, 1.2), ('dorado', 58, 8, 1.2), ('loro', 58, 8, 1.2), ('globo', 38, 10, 1.15), ('leon', 55, 12, 1.2), ('morena', 58, 12, 1.25), ('martillo', 48, 14, 1.25),
+    ('delfin', 52, 12, 1.25), ('ballena', 50, 12, 1.25), ('manati', 50, 10, 1.25), ('foca', 48, 10, 1.25), ('gaviota', 38, 26, 1.2), ('caballito', 58, 8, .9), ('tortuga', 40, 24, 1.2), ('cangrejo', 24, 26, 1.2),
+    ('rape', 40, 8, 1.15), ('calamar', 58, 14, 1.25), ('nautilo', 58, 8, 1.15), ('langosta', 38, 28, 1.2), ('ines', 25, 6, .95), ('bruno', 25, 6, .95), ('lia', 25, 6, .95), ('barrales', 25, 6, .95))}
+CRIATURAS_11['buzo'] = (28, 6, 1.0, 6, 'flotar')
+CRIATURAS_11 |= {'mantarraya': (36, 30, 1.08, 10, 'nadar'), 'medusa': (32, 10, .76, None, None), 'pulpo': (24, 22, 1.04, None, None)}
 
 TODOS_14 = [
     'buzo', 'tortuga', 'payaso', 'cirujano', 'dorado',
@@ -64,6 +57,8 @@ def render_retrato(nom):
     P = np.array([[p.x, p.y, p.z] for p in pts], np.float32)
     c = Vector((P.min(0) + P.max(0)) / 2.0)
     R = float(np.linalg.norm(P.max(0) - P.min(0)) / 2.0)
+    if nom in ('buzo', 'ines', 'bruno', 'lia', 'barrales'):  # gente: busto, para los dialogos
+        alto = P[:, 2].max() - P[:, 2].min(); c.z = P[:, 2].max() - alto * .25; Q = P[P[:, 2] > P[:, 2].max() - alto * .3]; c.x = float(Q[:, 0].mean()); c.y = float(Q[:, 1].mean()); R = alto * .3; zoom = 1.0
 
     # Limpiar luces/camaras previas si hubiera
     for o in list(bpy.data.objects):
@@ -104,7 +99,7 @@ def render_retrato(nom):
     s.render.resolution_x = 320
     s.render.resolution_y = 240
     s.render.film_transparent = True
-    s.cycles.samples = 64
+    s.cycles.samples = 40
     s.cycles.use_denoising = False
     s.render.image_settings.file_format = 'PNG'
     s.render.image_settings.color_mode = 'RGBA'

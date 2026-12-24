@@ -2,14 +2,21 @@
 
 Juego de celular para Android: limpias un arrecife en 3D y, al hacerlo, le regresa el color. "Marea Limpia" es un nombre provisional.
 
-## Novedades en `feat/oceano-vivo`
+## La historia
 
-- **Salir del mar**: sube a la superficie bajo un cielo tropical con oleaje vivo, camina y salta por la **Isla Coralina** (con palmeras, basura de playa y muelle de reciclaje) o sube a caminar a la cubierta del barco.
-- **Océano mucho más contaminado**: ~220 objetos de basura repartidos en **12 tipos** (botella plástica, lata, bolsa, botella de vidrio, anillos de plástico, zapato hundido, caja de unicel, bidón químico, llanta, red fantasma, batería oxidada y barril tóxico) entre superficie, playa, arrecife y la Hoya Azul.
-- **Fauna marina y costera viva**: **11 especies descubribles** con ficha y retrato en la bitácora (pez payaso, tortuga verde, pez cirujano azul, mantarraya gigante, medusa bioluminiscente, pulpo de arrecife, caballito de mar, delfín nariz de botella, ballena jorobada, cangrejo de coral y gaviota costera), además de estrellas de mar y cardúmenes.
-- **6 rescates de animales atrapados (SOS)**: animales atrapados en trampas de redes y anillos de plástico con balizas SOS visibles; algunos se liberan a mano y otros requieren herramientas.
-- **5 herramientas comprables** en el barco o el muelle de la isla: *Cuchillo corta-redes*, *Sonar marino* (pulso 3D y pings en el mapa), *Pinzas hidráulicas*, *Linterna abisal* y *Red aspiradora*.
-- **Retos y mapa interactivo**: nueva pestaña **Retos** con recompensas automáticas, minimapa radar en vivo en el HUD y mapa batimétrico interactivo con progreso por 6 zonas, focos de basura, marcadores SOS y botones de ruta.
+Nilo llega a Isla Coralina con una grabadora: su abuela quiere volver a oír cantar a Luna, la ballena que encendía el agua de azul. Pero el mar está en silencio y lleno de basura. Siete guardianes de piedra guardan las notas de su canción, y cada capítulo recupera algunas: la bahía, los animales encerrados, el farero, la flota de pesca ilegal de Barrales, el naufragio y la caverna donde está Lucero, la cría de Luna.
+
+## Novedades de la versión 0.3 (`feat/oceano-historia`)
+
+- **Historia en 6 capítulos y 33 pasos**, con Inés, Bruno, Lía y Julián Barrales. La marca amarilla siempre dice a dónde ir.
+- **Mapa de 576 m** (antes 280) con 12 zonas: dos islas, bosque de algas, banco pesquero, grutas, naufragio y una fosa de 76 m. **Tres cuevas** a las que se entra rompiendo una barrera.
+- **Mar sucio de verdad**: más de 600 piezas, 38 montones, manchas a flote y agua turbia que se aclara donde limpias.
+- **Siete guardianes** cubiertos de mugre: los tallas con el cepillo y entras a su recuerdo en pixel art. Hay 14 salas de tres tipos: barriles, corriente y tuberías. Y una maquinita escondida.
+- **Tiendas en las islas**: Inés vende herramientas y bolsas; Bruno, trajes, aletas, guantes y linterna. El barco solo descarga.
+- **Herramientas que se ven en la mano** y tienen su propia animación.
+- **23 especies**, casi todas con modelo nuevo. Muchas vuelven cuando limpias su zona.
+- **Sabotaje a tres barcos** sin que te toque el reflector, 8 rescates, 5 boyas para descargar y viajar, y 8 mensajes en botella.
+- Pantalla de carga nueva, ilustrada en alta resolución.
 
 ## Qué hay aquí
 
@@ -33,19 +40,21 @@ Necesita Android 7 o más nuevo, de 64 bits. No pide permisos ni usa internet.
 ## Cómo se juega
 
 - Pulgar izquierdo: nadar o caminar. Pulgar derecho: mirar. Flechas: subir/saltar y bajar/sumergirse.
-- La basura se recoge al acercarte (redes, baterías y barriles piden herramientas). Se descarga sola junto al barco o al muelle de Isla Coralina.
-- Con las monedas mejoras el traje, la bolsa, las aletas y el guante, y compras herramientas (cuchillo, sonar, pinzas, linterna y aspiradora).
+- La basura se recoge al acercarte (redes, baterías y barriles piden herramientas). Se descarga sola junto al barco, los muelles o las boyas.
+- Con las monedas compras herramientas y mejoras, pero solo en las islas, con Inés y con Bruno.
 - Sigue las balizas **SOS** para rescatar animales atrapados y toca el minimapa para ver zonas y marcar rutas.
-- El mural del coral cambia el juego a pixel art, con dos salas de empujar barriles.
+- Limpia a los guardianes de piedra para entrar a sus retos en pixel art.
+- Desde el mapa puedes viajar entre el barco, las islas y las boyas que ya encontraste.
 - La partida se guarda sola.
 
 ## Cambiar cosas
 
-- Precios, herramientas, rescates, retos, criaturas, zonas y salas: `app/guiones/datos.gd`.
+- Historia, diálogos, precios, zonas, criaturas y salas: `app/guiones/datos.gd`. Salas nuevas: `herramientas/salas-nuevas.mjs`.
+- Si cambias el relieve del fondo en `mundo.gd`, vuelve a hornearlo: `godot --headless --path app --script res://pruebas/hornear.gd`.
 - Un modelo: edita su `.blend`, o su programa en `blender/`, y expórtalo a `app/modelos/`.
 - Generar el APK: en Godot, Proyecto > Exportar > Android. Godot busca el SDK de Android en la carpeta oculta `.android-sdk` de aquí. Si mueves esta carpeta, actualiza esa ruta en Editor > Configuración del editor > Exportar > Android.
 
 ## Pruebas
 
-- `herramientas/probar-app.sh <carpeta>`: recorre el juego en la Mac (54 pruebas automáticas) y guarda capturas.
+- `herramientas/probar-app.sh <carpeta>`: juega en la Mac la historia completa desde cero, las mecánicas y las 23 especies, mide la fluidez y guarda capturas.
 - `herramientas/probar-android.sh <emulador> <carpeta>`: instala y juega el ciclo básico en un emulador. Borra la partida guardada de ese dispositivo.

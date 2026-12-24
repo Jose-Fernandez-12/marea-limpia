@@ -1,394 +1,277 @@
 extends Node
-# Recorrido automático integral: godot --path app -- --auto <carpeta>
-var j; var D := ""; var fallos := 0
-
+# Recorrido automático por secciones: godot --path app -- --auto <carpeta> --partida=x.json --seccion=vistas
+var j; var D := ""; var fallos := 0; var sec := "vistas"
 func foto(n: String) -> void:
 	await RenderingServer.frame_post_draw
-	var im := get_viewport().get_texture().get_image()
-	im.save_png(D + "/" + n + ".png")
-
+	get_viewport().get_texture().get_image().save_png(D + "/" + n + ".png")
 func ver(x: String, ok: bool, ex = "") -> void:
-	print("PRUEBA ", "ok   " if ok else "FALLO ", x, " ", ex)
-	fallos += 0 if ok else 1
-
+	print("PRUEBA ", "ok   " if ok else "FALLO ", x, " ", ex); fallos += 0 if ok else 1
 func seg(s: float): return get_tree().create_timer(s).timeout
-
+func juego(s: float) -> void: # segundos de juego, no de reloj: no depende de qué tan ocupada esté la Mac
+	var f: float = j.tiempo + s; while j.tiempo < f: await get_tree().process_frame
 func ir(p: Vector3, g := 0.0, i := -.1) -> void:
-	j.pos = p; j.vel = Vector3.ZERO; j.vel_y_tierra = 0.0
-	j.cam_g = g; j.giro = g; j.cam_i = i; j.cam_p = Vector3(999, 0, 0)
-	j._sincronizar_estado_mov(true); j._pos_ant = j.pos
-
-func limpiar_ui() -> void:
-	j.hud.t_aviso = 0
-	j.ficha.visible = false
-
+	j.pos = p; j.vel = Vector3.ZERO; j.vel_y_tierra = 0.0; j.cam_g = g; j.giro = g; j.cam_i = i; j.cam_p = Vector3(999, 0, 0); j._sincronizar_estado_mov(true); j._pos_ant = j.pos
+func limpiar_ui() -> void: j.hud.t_aviso = 0; j.hud.rotulo[2] = 0; j.ficha.visible = false
 func dedo(n: int, p: Vector2, ab := true) -> void:
-	var e := InputEventScreenTouch.new(); e.index = n; e.position = p; e.pressed = ab
-	get_viewport().push_input(e, true)
-
+	var e := InputEventScreenTouch.new(); e.index = n; e.position = p; e.pressed = ab; get_viewport().push_input(e, true)
 func arrastra(n: int, p: Vector2, r: Vector2) -> void:
-	var e := InputEventScreenDrag.new(); e.index = n; e.position = p; e.relative = r
-	get_viewport().push_input(e, true)
-
-func buscar_rescate(rid: String) -> Dictionary:
-	for r in j.mundo.rescates:
-		if r.id == rid: return r
-	return {}
-
-func apuntar_a(obj: Vector3, desde: Vector3) -> Array:
-	var d := obj - desde
-	var dh := maxf(0.01, Vector2(d.x, d.z).length())
-	return [atan2(d.x, d.z), clampf(atan2(d.y, dh), -1.05, 0.92)]
-
-func recolectar_hasta(meta_monedas: int, meta_basura := 0, solo_sin_herr := true, max_viajes := 16) -> int:
-	var viajes := 0
-	while (j.est.monedas < meta_monedas or j.est.basura.size() < meta_basura) and viajes < max_viajes:
-		var tomo := false
-		for q in j.mundo.basura:
-			if j.est.carga >= j.val("bolsa") - 2: break
-			if not q.vivo or q.va > 0: continue
-			if solo_sin_herr and Datos.BASURA[q.tipo].get("herramienta", "") != "": continue
-			if -q.p.y >= j.val("traje") - 1.5: continue
-			if q.get("en_tierra", false): continue
-			ir(q.p + Vector3(0, .55, 0)); await seg(.42); tomo = true
-		ir(Vector3(0, -6, 3)); await seg(.15); viajes += 1
-		if not tomo: break
-	return viajes
-
+	var e := InputEventScreenDrag.new(); e.index = n; e.position = p; e.relative = r; get_viewport().push_input(e, true)
+func apuntar(obj: Vector3, desde: Vector3) -> Array:
+	var d := obj - desde; return [atan2(d.x, d.z), clampf(atan2(d.y, maxf(.01, Vector2(d.x, d.z).length())), -1.05, .92)]
+func mirar(obj: Vector3, off: Vector3) -> void:
+	var p := obj + off; p.y = maxf(p.y, j.mundo.altura(p.x, p.z) + 1.2); var a := apuntar(obj, p); ir(p, a[0], a[1])
+func saltar_charla() -> void:
+	while j.modo == "charla": j._sig_linea(); await get_tree().process_frame
+func entrar() -> void: # a jugar, sin prólogo
+	j.est.prologo = true; j.empezar(); await seg(.4); await saltar_charla(); limpiar_ui()
+func pulsa_ui(nom: String) -> bool:
+	var b = j.panel.find_child(nom, true, false) if j.panel else null
+	if b == null or b.disabled: return false
+	b.pressed.emit(); return true
 func _ready() -> void:
 	j = get_parent(); D = OS.get_cmdline_user_args()[1]
-	j.est = j.nueva(); j._restaurar(); ir(Vector3(0, -10, 13), 0.0, -.1)
+	for a in OS.get_cmdline_user_args(): if a.begins_with("--seccion="): sec = a.get_slice("=", 1)
+	j.est = j.nueva(); j._restaurar(); ir(Vector3(0, -10, 13)); await seg(.8)
+	await call("s_" + sec)
+	if not has_meta("conserva"): DirAccess.remove_absolute(ProjectSettings.globalize_path(j.ARCHIVO))
+	print("PRUEBA FIN ", sec, " fallos=", fallos); get_tree().quit(fallos)
 
-	# 1. Portada e inicio
-	await seg(1.0); await foto("1_portada")
-	j.empezar(); await seg(1.2); await foto("2_inicio")
+func _vista(n: String, obj: Vector3, off: Vector3, ui := false) -> void:
+	mirar(obj, off); limpiar_ui(); await seg(.5); limpiar_ui(); if not ui: j.hud.visible = false
+	j.set_process(true); await seg(.1); await foto(n); j.hud.visible = true
+func _sin_buzo(n: String, obj: Vector3, off: Vector3) -> void: # cámara libre
+	ir(obj + off); await seg(.25); j.set_process(false); j.hud.visible = false; j.cuerpo.visible = false; j.camara.position = obj + off; j.camara.look_at(obj); await seg(.1); await foto(n); j.hud.visible = true; j.cuerpo.visible = true; j.set_process(true)
+func s_vistas() -> void:
+	await foto("v00_portada"); await entrar(); ir(Vector3(0, -10, 13)); await seg(.5); await foto("v01_inicio")
+	var w: Mundo = j.mundo
+	for z in Datos.ZONAS:
+		var c := w.suelo(z.c.x, z.c.y, 3.0) if not z.id in ["isla", "faro"] else Vector3(z.c.x, 3.0, z.c.y); await _vista("v1_" + z.id, c, Vector3(9, 5, 13) if not z.id in ["isla", "faro"] else Vector3(-17, .5, 20))
+	for m in w.monumentos: await _sin_buzo("v2_" + m.id, m.p, m.frente * 7.5 + Vector3(0, .8, 0))
+	for q in w.cuevas: var b := w.boca_de(q.id); await _sin_buzo("v3_boca_" + q.id, b[0] + Vector3(0, 2.5, 0), -b[1] * (24.0 if q.id == "luna" else 15.0) + Vector3(0, 4, 0)); await _sin_buzo("v3_dentro_" + q.id, q.o + Vector3(0, 2.5, 0), -b[1] * 9.0 + Vector3(0, 1.0, 0))
+	for k in w.gente: w.gente[k].n.visible = true; await _vista("v4_" + k, w.pos_gente(k) + Vector3(0, 1.2, 0), w.gente[k].n.global_basis.z * 3.6)
+	for q in w.flota: await _vista("v5_" + q.id, Vector3(q.d.p.x, -3, q.d.p.y), Vector3(-12, -5, 14))
+	await _vista("v6_boya", w.boyas[0].p, Vector3(5, -1, 6)); await _vista("v6_pato", w.pato_pos, Vector3(5, 1, 6)); await _vista("v6_arcade", w.arcade_pos, Basis(Vector3.UP, -.8).z * 5.0)
 
-	# 2. Verificación de mundo expandido: ~200+ basura en 12 tipos, alcance y 6 zonas
-	var tipos_presentes := {}
-	var lejos := []
-	var sup_n := 0; var tierra_n := 0; var hoya_n := 0
-	for q in j.mundo.basura:
-		tipos_presentes[q.tipo] = tipos_presentes.get(q.tipo, 0) + 1
-		var d: Dictionary = Datos.BASURA[q.tipo]
-		var ay: float = j.mundo.altura(q.p.x, q.p.z)
-		if q.get("en_superficie", false):
-			sup_n += 1
-			if q.p.y < -0.4 or q.p.y > 0.3 or ay > -0.5: lejos.append(["sup", q.id])
-		elif q.get("en_tierra", false):
-			tierra_n += 1
-			if ay <= 0.0 or absf(q.p.y - ay) > 0.65: lejos.append(["tierra", q.id])
-		elif d.has("flota"):
-			if q.p.y < -46.0 or q.p.y > 0.0: lejos.append(["flota", q.id])
-		else:
-			if q.p.distance_to(Vector3(q.p.x, maxf(ay + .95, -46.0), q.p.z)) > 2.7: lejos.append(["suelo", q.id])
-		if q.get("hoya", false): hoya_n += 1
-	ver("basura expandida (>=200 piezas)", j.mundo.basura.size() >= 200, [j.mundo.basura.size(), "sup", sup_n, "tierra", tierra_n, "hoya", hoya_n])
-	ver("los 12 tipos de basura presentes", tipos_presentes.size() == 12, [tipos_presentes.size(), tipos_presentes.keys()])
-	ver("toda la basura es alcanzable", lejos.is_empty(), lejos)
-	var zonas_ini: Array = j.mundo.progreso_zonas()
-	var suma_zonas := 0
-	for z in zonas_ini: suma_zonas += int(z.total)
-	ver("progreso_zonas cubre 6 zonas y toda la basura", zonas_ini.size() == 6 and suma_zonas == j.mundo.basura.size(), [zonas_ini.size(), suma_zonas])
+func s_ui() -> void: # diálogos, tiendas, herramientas en la mano, retos y paneles
+	j.est.prologo = false; j.empezar(); await seg(1.6); await foto("u01_prologo"); await saltar_charla(); await seg(1.2); await foto("u02_capitulo"); limpiar_ui()
+	var w: Mundo = j.mundo; j.est.monedas = 900; var g: Node3D = w.gente.ines.n
+	ir(g.position + g.basis.z * 2.6, g.rotation.y + PI, -.1); await seg(.4); await foto("u03_tienda_boton"); j._pulsa("accion"); await seg(.3); await foto("u04_tienda"); ver("Inés abre su tienda", j.modo == "panel" and j.pestana == "Tienda", j.pestana)
+	j.cerrar(); j.charla([["ines", Datos.HISTORIA[2].dialogo[0][1] if Datos.HISTORIA[2].has("dialogo") else "Hola, Nilo."]]); await seg(1.4); await foto("u05_ines"); await saltar_charla()
+	for k in Datos.HERRAMIENTAS: j.est.herramientas.append(k)
+	for k in ["cepillo", "cuchillo", "pinzas", "aspiradora", "sonar", "linterna"]:
+		mirar(w.suelo(6, 14, 1.5), Vector3(0, 1, -4)); limpiar_ui(); j.usar(k, j.pos + Vector3(sin(j.giro), -.2, cos(j.giro)) * 1.6, 1.4, func(): pass, Datos.HERRAMIENTAS[k].anim); await seg(.55); j.hud.visible = false; j.set_process(false)
+		var f := Vector3(sin(j.giro), 0, cos(j.giro)); j.camara.position = j.pos + f * 2.6 + f.cross(Vector3.UP) * -2.0 + Vector3(0, .5, 0); j.camara.look_at(j.pos + f * .3); await foto("u06_" + k); j.set_process(true); j.hud.visible = true; await seg(1.2)
+	for p in ["Equipo", "Historia", "Retos", "Criaturas", "Mapa"]: j.abrir(p); await seg(.25); await foto("u07_" + p); j.cerrar()
+	for id in ["tortuga", "caballito", "pulpo", "arcade"]:
+		var m: Dictionary = {"p": w.arcade_pos, "frente": Basis(Vector3.UP, -.8).z, "d": Datos.MAQUINITA, "id": "arcade"} if id == "arcade" else Datos.de(w.monumentos, id)
+		ir(m.p + m.frente * 5.0, atan2(-m.frente.x, -m.frente.z)); await seg(.2); j._entrar_reto(m); while j.modo != "puzzle": await seg(.05)
+		await seg(.6); await foto("u08_" + id); j._pulsa("salir"); while j.modo != "juego": await seg(.05)
+func s_limpio() -> void: # el mar ya recuperado
+	await entrar(); for q in j.mundo.basura: j.est.basura.append(q.id)
+	for q in j.mundo.montones: j.est.montones.append(q.id)
+	for q in Datos.MONUMENTOS: j.est.monumentos.append(q.id); j.est.tallados.append(q.id)
+	for q in Datos.FLOTA: j.est.flota.append(q.id)
+	for q in Datos.MUROS: j.est.muros.append(q.id)
+	j._restaurar(); var w: Mundo = j.mundo; await seg(.3)
+	for z in ["bahia", "jardin", "pradera", "bosque", "hoya", "fosa", "naufragio", "banco"]: var d: Dictionary = Datos.de(Datos.ZONAS, z); await _vista("l1_" + z, w.suelo(d.c.x, d.c.y, 3.0), Vector3(9, 5, 13))
+	await _sin_buzo("l2_guardian", w.monumentos[0].p, w.monumentos[0].frente * 7.5 + Vector3(0, .8, 0))
+	for id in ["ballena", "delfin", "tortuga", "manati", "martillo", "calamar", "loro", "leon", "morena", "langosta", "rape", "nautilo"]:
+		var q: Dictionary = w.criaturas.filter(func(c): return c.id == id)[0]; ir(q.c + Vector3(0, 3, 0)); await seg(.3); var p: Vector3 = w.pos_criatura(q); var t: float = 1.3 * q.n.scale.x * (3.2 if id == "ballena" else 1.0); await _sin_buzo("l3_" + id, p, q.n.global_basis.z.normalized() * t * 2.2 + q.n.global_basis.x.normalized() * t * 2.2 + Vector3(0, t * .7, 0))
 
-	# 3. Regresión: nadando de frente recoge las primeras
-	dedo(0, Vector2(200, 500)); arrastra(0, Vector2(200, 420), Vector2(0, -80)); await seg(4.5); dedo(0, Vector2.ZERO, false)
-	ver("nadando de frente recoge las primeras", j.est.basura.size() >= 3, j.est.basura); await foto("2b_primeras")
+# ---------- Historia completa, desde cero y solo con lo que se gana jugando ----------
+func acc(espera := "") -> void: # pulsa el botón de acción y deja que termine el uso de la herramienta
+	for i in 40:
+		if j.modo == "juego" and j.accion != "" and (espera == "" or j.accion.begins_with(espera)): break
+		await get_tree().process_frame
+	j._pulsa("accion"); await get_tree().process_frame
+	while not j.uso.is_empty(): await get_tree().process_frame
+	await saltar_charla()
+func juntar(monedas: int, piezas := 0, zona := "", cuantas := 0) -> bool:
+	var ini := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - ini < 60000:
+		if j.est.monedas >= monedas and j.est.basura.size() >= piezas and (zona == "" or j.zona_limpio.get(zona, 0) >= cuantas): return true
+		if (monedas > 0 and j.est.monedas + j.est.valor >= monedas and piezas == 0) or j.est.carga >= j.val("bolsa") - 2:
+			ir(Vector3(0, -6, 3)); await espera_a(func(): return j.est.carga == 0 and j.volando.is_empty(), 3.0); await saltar_charla(); continue
+		var m = null; var d := 1e9
+		for q in j.mundo.basura:
+			if q.va > 0 or not q.vivo or (zona != "" and q.zona != zona) or q.en_tierra or (q.cueva != "" and not j.est.muros.has(q.cueva)) or -q.p.y > j.val("traje") - 1.0 or j._falta(Datos.BASURA[q.tipo].get("herramienta", "")): continue
+			var e: float = q.p.distance_squared_to(j.pos); if e < d: d = e; m = q
+		if m == null: return false
+		ir(m.p + Vector3(0, .5, 0)); await espera_a(func(): return m.va > 0, 1.0); await saltar_charla()
+	return false
+func espera_a(f: Callable, seg_max: float) -> bool:
+	var t0 := Time.get_ticks_msec()
+	while not f.call():
+		if Time.get_ticks_msec() - t0 > seg_max * 1000: return false
+		await get_tree().process_frame
+	return true
+func hondo_ok(p: Vector3) -> bool: return -p.y <= j.val("traje") + 1.0
+func resuelve() -> bool: # juega el reto con sus propias reglas
+	while j.modo != "puzzle": await get_tree().process_frame
+	var z: Puzzle = j.puzzle
+	while j.modo == "puzzle":
+		while not z.quieto() and j.modo == "puzzle": await get_tree().process_frame
+		if j.modo != "puzzle" or not z.activo: break
+		if z.listo(): await get_tree().process_frame; continue
+		if z.tipo == "tubos":
+			for i in z.n.g.size(): while z.est.g[i] != z.n.sol[i].hex_to_int(): z.cursor = Vector2i(i % int(z.n.an), i / int(z.n.an)); z.gira(); if z.listo(): break
+			if not z.listo(): return false
+			continue
+		var plan := _buscar(z)
+		if plan.is_empty(): return false
+		for d in plan:
+			while not z.quieto(): await get_tree().process_frame
+			z.mueve(d)
+	while j.modo == "paso": await get_tree().process_frame
+	await saltar_charla(); return true
+func _buscar(z: Puzzle) -> Array:
+	var cola := [[z.est, []]]; var vis := {}
+	while cola.size():
+		var q: Array = cola.pop_front()
+		for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var s: Dictionary = Reglas.deslizar(z.n, q[0], d) if z.tipo == "corriente" else Reglas.mover(z.n, q[0], d)
+			if s.is_empty(): continue
+			var k := str(s.buzo) + (str(s.juntas) if s.has("juntas") else str(s.objs)); if vis.has(k): continue
+			vis[k] = 1
+			if (s.juntas.size() == z.n.notas.size()) if z.tipo == "corriente" else Reglas.resuelto(z.n, s): return q[1] + [d]
+			cola.append([s, q[1] + [d]])
+	return []
+func hablar_con(k: String) -> void:
+	var g: Node3D = j.mundo.gente[k].n; ir(g.global_position + (g.global_basis.z * 1.8 if k != "lia" else Vector3(.9, 0, 1.2)) + Vector3(0, .1, 0)); await seg(.15); await acc("Hablar")
+func s_historia() -> void:
+	Engine.time_scale = 3.0; j.est.prologo = true; j.empezar(); await saltar_charla(); var w: Mundo = j.mundo; var t0 := Time.get_ticks_msec(); var veces := {}; var caps := [0]
+	while not j.paso().is_empty() and Time.get_ticks_msec() - t0 < 240000:
+		var q: Dictionary = j.paso(); var id: String = q.id; veces[id] = veces.get(id, 0) + 1
+		if veces[id] > 6: ver("paso " + id, false, "atorado: " + j.meta_txt); break
+		if veces[id] == 1:
+			await seg(.8) # deja ver el objetivo y a dónde apunta la marca
+			ver("marca de " + id, j.idx(id) != j.est.paso or j.meta_p != null, j.meta_txt)
+			if j.meta_p != null and not hondo_ok(j.meta_p): ver("la marca de %s está al alcance del traje" % id, false, [j.meta_p, j.val("traje")])
+		match q.t:
+			"basura": await juntar(0, q.n)
+			"descarga": ir(Vector3(0, -6, 3)); await seg(1.0)
+			"habla": await hablar_con(q.quien)
+			"rescate":
+				var r: Dictionary = {}
+				for o in w.rescates: if o.id == q.que: r = o
+				ver("%s al alcance" % q.que, hondo_ok(j._rescate_pos(r)), j._rescate_pos(r)); ir(j._rescate_pos(r) + Vector3(2.0, .5, 2.0)); await seg(.2); await acc("Liberar")
+			"monumento":
+				var m: Dictionary = Datos.de(w.monumentos, q.que); ver("guardián %s al alcance" % q.que, hondo_ok(m.p), m.p); ir(w.saca_de_roca(m.p + m.frente * 4.0, .95)); await seg(.2); await acc("" )
+				ver("reto de %s se resuelve" % q.que, await resuelve())
+			"herramienta": var h: Dictionary = Datos.HERRAMIENTAS[q.que]; ver("monedas para %s" % q.que, await juntar(h.costo), j.est.monedas); await _comprar(h.donde, "compra_h_" + q.que)
+			"mejora": var c: int = Datos.MEJORAS[q.que].costos[j.est[q.que]]; ver("monedas para %s" % q.que, await juntar(c), j.est.monedas); await _comprar(Datos.MEJORAS[q.que].donde, "compra_" + q.que)
+			"muro":
+				var m: Dictionary = Datos.de(w.muros, q.que); var b := w.boca_de(m.d.cueva); ver("%s al alcance" % q.que, hondo_ok(m.p), m.p)
+				while m.vivo: ir(m.p - b[1] * (m.r + 1.2)); await seg(.15); await acc("Romper"); if j._falta(m.d.herramienta): break
+			"flota":
+				for b in w.flota:
+					for k in b.pts.values():
+						if k.hecho: continue
+						for intento in 6:
+							if k.hecho: break
+							await espera_a(func(): return Vector2(k.p.x, k.p.z).distance_to(b.lp) > 7.0, 6.0); ir(k.p + Vector3(.8, -.4, .8)); await seg(.1); await acc(Datos.SABOTAJES[k.id].nombre)
+			"zona": ver("limpia la zona " + q.que, await juntar(0, 0, q.que, q.n), j.zona_limpio.get(q.que, 0))
+			"objeto": ir(w.bitacora.p + Vector3(2.0, 1.2, 2.0)); await seg(.2); await acc("Tomar")
+		await seg(.9); await saltar_charla(); await seg(.2); await saltar_charla()
+		if j.idx(id) != j.est.paso: print("PASO ", id, " ", (Time.get_ticks_msec() - t0) / 1000, " s, monedas ", j.est.monedas, " piezas ", j.est.basura.size())
+	Engine.time_scale = 1.0
+	ver("la historia termina desde una partida nueva", j.est.final and j.est.monumentos.size() == 7 and j.est.flota.size() == 3 and j.est.muros.size() == 3, [j.est.paso, Datos.HISTORIA.size()]); limpiar_ui()
+	ver("Luna vuelve a la bahía", w.criaturas.filter(func(c): return c.id == "ballena" and c.aqui).size() == 2)
+	await espera_a(func(): return j.modo == "juego", 4.0); await seg(4.0); ver("el final se ve en la bahía", Vector2(j.pos.x, j.pos.z).length() < 25.0, j.pos); await foto("w_final"); await seg(8.0); await foto("w_epilogo"); var e: Dictionary = j.est.duplicate(true); j.modo = "juego"; j.guardar(); j.cargar(); ver("guardar y cargar conserva todo", j.est.final and j.est.basura.size() == e.basura.size() and j.est.herramientas == e.herramientas and j.est.paso == e.paso and j.est.retos == e.retos, j.est.retos)
+func _comprar(donde: String, boton: String) -> void:
+	var g: Node3D = j.mundo.gente[Datos.TIENDAS[donde].quien].n; ir(g.position + g.basis.z * 1.8 + Vector3(0, .1, 0)); await seg(.2); await acc(Datos.TIENDAS[donde].nombre); await get_tree().process_frame; pulsa_ui(boton); await get_tree().process_frame; j.cerrar()
 
-	# 4. Regresión audio: bucles exactos (mar, música, superficie/oleaje)
-	ir(Vector3(0, -10, 13)); await seg(.3)
-	for par in [[j.son.mar, "mar"], [j.son.musica, "música"], [j.son.oleaje, "oleaje"]]:
-		var s: AudioStreamWAV = par[0].stream
-		ver("el sonido se repite completo: " + par[1], absf(s.loop_end - s.get_length() * s.mix_rate) < 2, [s.loop_end, s.get_length()])
-	j.son.musica.play(); await seg(3.4)
-	ver("la música da la vuelta y sigue", j.son.musica.playing and j.son.musica.get_playback_position() < 2.64, j.son.musica.get_playback_position())
-	j.son.musica.stop()
+func s_mecanica() -> void:
+	var w: Mundo = j.mundo; await entrar(); ir(Vector3(0, -10, 13))
+	# Mundo: que todo esté al alcance y en su lugar
+	var tipos := {}; var mal := []; var ids := {}
+	for q in w.basura:
+		tipos[q.tipo] = 1; ids[q.id] = 1; var ay := w.altura(q.p.x, q.p.z)
+		if -q.p.y > 86 or q.p.y < ay - .1 or w.en_roca(q.p, .2) or Vector2(q.p.x, q.p.z).length() > Datos.LIMITE: mal.append([q.id, q.p])
+	ver("basura abundante y con id único", w.basura.size() > 550 and ids.size() == w.basura.size(), [w.basura.size(), w.montones.size()]); ver("los 12 tipos de basura aparecen", tipos.size() == 12, tipos.size()); ver("toda la basura está al alcance", mal.is_empty(), mal.slice(0, 6))
+	var pz := w.progreso_zonas(); ver("cada zona tiene su basura completa", pz.all(func(z): var d: Dictionary = Datos.de(Datos.ZONAS, z.id); return z.total == d.basura[0] + d.basura[1] + d.basura[2] + d.montones), pz.map(func(z): return z.total))
+	for m in w.monumentos: var p: Vector3 = m.p + m.frente * 4.0; ver("se puede llegar al guardián " + m.id, w.saca_de_roca(p, .95).distance_to(p) < .6 and p.y > w.altura(p.x, p.z), p)
+	for m in w.mensajes: ver("mensaje %d a la vista" % m.i, not w.en_roca(m.p, .6) and m.p.length() < Datos.LIMITE, m.p) if w.en_roca(m.p, .6) else null
+	# Nadar con el dedo
+	dedo(0, Vector2(200, 500)); arrastra(0, Vector2(200, 420), Vector2(0, -80)); await juego(4.5); dedo(0, Vector2.ZERO, false); ver("nadando de frente recoge las primeras", j.est.basura.size() >= 3, j.est.basura)
+	ir(Vector3(0, -10, 13)); await seg(.2); var a: Vector3 = j.pos; var g: float = j.cam_g; var h: Vector2 = j.hud.size
+	dedo(0, Vector2(200, 500)); arrastra(0, Vector2(200, 430), Vector2(0, -70)); dedo(1, Vector2(h.x * .7, 300)); arrastra(1, Vector2(h.x * .7 - 60, 300), Vector2(-60, 0)); await juego(1.0)
+	ver("dos dedos: nadar y mirar", j.pos.distance_to(a) > 2 and absf(j.cam_g - g) > .2, [j.pos.distance_to(a), j.cam_g - g]); dedo(0, Vector2.ZERO, false); dedo(1, Vector2.ZERO, false)
+	# El barco descarga pero no vende
+	ir(Vector3(0, -6, 3)); await seg(.8); await saltar_charla(); ver("el barco descarga", j.est.carga == 0 and j.est.descargas >= 1, j.est.carga); ver("en el barco no hay tienda", not j.accion.contains("Taller") and not j.accion.contains("Equipo"), j.accion); j.est.monedas = 999; j.comprar("traje"); j.comprar_herramienta("sonar"); ver("lejos de la isla no se puede comprar", j.est.traje == 0 and j.est.herramientas.is_empty(), j.est.herramientas); j.est.monedas = 0
+	# Superficie, barco, tierra
+	j.est.paso = j.idx("coco") # un paso sin diálogo, para que la historia no interrumpa
+	ir(Vector3(16, -2, 6), -2.0, .05); j.hud.pres["sube"] = true; await seg(1.2); j.hud.pres.clear(); await seg(.3); ver("sale a la superficie", j.estado_mov == "superficie", j.estado_mov)
+	ir(Vector3(3.8, .04, 1.4), -1.5, 0); await seg(.35); ver("puede subir al barco", j.accion == "Subir al barco", j.accion); j._pulsa("accion"); await seg(.4); ver("está en cubierta", j.estado_mov == "barco" and j.est.retos.has("salir_mar"), j.estado_mov); j.bajar_al_agua(); await seg(.3)
+	for isla in [Datos.ISLA, Datos.FARO]: # llega nadando a la playa y camina hasta la tienda
+		var d: Vector2 = (Vector2.ZERO - isla).normalized().rotated(.7); var p: Vector2 = isla + d * 27.0; ir(Vector3(p.x, 0, p.y), atan2(-d.x, -d.y), 0); await seg(.2); dedo(0, Vector2(200, 500)); arrastra(0, Vector2(200, 420), Vector2(0, -80)); await juego(3.2); dedo(0, Vector2.ZERO, false); ver("sale caminando a la isla", j.estado_mov == "tierra", [j.estado_mov, j.pos])
+	# Barreras: cierran de verdad, y abren
+	j.est.traje = 3; j.est.aletas = 1; j.est.herramientas = ["cuchillo", "pinzas"]
+	for m in w.muros:
+		var b := w.boca_de(m.d.cueva); var fuera: Vector3 = m.p - b[1] * (m.r + 5.0); var cv: Vector3 = Datos.de(w.cuevas, m.d.cueva).o
+		for abierto in [false, true]:
+			if abierto: ir(m.p - b[1] * (m.r + 1.2)); await seg(.15); for i in 3: await acc("Romper")
+			ir(fuera, atan2(b[1].x, b[1].z), 0); await seg(.1); dedo(0, Vector2(200, 500)); arrastra(0, Vector2(200, 400), Vector2(0, -100)); await juego(2.6); dedo(0, Vector2.ZERO, false)
+			var dentro: float = (j.pos - m.p).dot(b[1]); ver("%s %s" % [m.id, "abierta deja pasar" if abierto else "cerrada no deja pasar"], (dentro > 2.0) == abierto and not w.en_roca(j.pos, .3), [dentro, m.vivo])
+			if abierto: await foto("m_" + m.id)
+	# Reflectores: te ven y te sacan, pero lo hecho se conserva
+	j.est.paso = j.idx("flota"); var q: Dictionary = w.flota[0]; ir(Vector3(q.pts.red.p.x + .8, q.pts.red.p.y - .3, q.pts.red.p.z + .8)); await espera_a(func(): return Vector2(q.pts.red.p.x, q.pts.red.p.z).distance_to(q.lp) > 7, 8.0); ir(q.pts.red.p + Vector3(.8, -.3, .8)); await seg(.1); await acc("Cortar"); ver("corta la red del barco", q.pts.red.hecho and j.est.sabotajes.size() == 1, j.est.sabotajes)
+	var t0 := Time.get_ticks_msec(); var visto := false
+	while Time.get_ticks_msec() - t0 < 5000 and not visto:
+		j.pos = Vector3(q.lp.x, -12, q.lp.y)
+		if j.alerta > .5 and not has_meta("f"): set_meta("f", 1); await foto("m_alerta")
+		else: await get_tree().process_frame
+		visto = j.modo == "paso"
+	await espera_a(func(): return j.modo == "juego", 3.0); ver("el reflector te descubre y te aleja", visto and Vector2(j.pos.x, j.pos.z).distance_to(q.d.p) > 20 and j.est.sabotajes.size() == 1, [visto, j.pos])
+	# Viajes, montones, mensajes, guiños, sonar
+	ir(w.boyas[0].p + Vector3(2, -1, 2)); await seg(.4); ver("descubre la boya", j.est.boyas.has("boya_bosque"), j.est.boyas); j.abrir("Mapa"); await seg(.1); ver("viaja desde la boya al barco", pulsa_ui("viaje_barco")); await seg(.9); ver("llegó", Vector2(j.pos.x, j.pos.z).length() < 9, j.pos)
+	var mo: Dictionary = w.montones[0]; ir(mo.p + Vector3(1.6, .8, 1.2)); await seg(.2); for i in 3: await acc("Remover")
+	ver("deshace un montón en tres golpes", not mo.vivo and j.est.montones.size() == 1, mo.golpes); ir(w.mensajes[0].p + Vector3(1.5, .5, 1)); await seg(.2); await acc("Leer"); ver("lee un mensaje", j.est.mensajes == [0], j.est.mensajes); ir(w.pato_pos + Vector3(3.5, .3, 3)); await seg(.2); await acc("Saludar"); ver("saluda al pato", j.est.pato)
+	j.est.monedas = maxi(j.est.monedas, 5); ir(w.arcade_pos + Basis(Vector3.UP, -.8).z * 2.6); await seg(.2); await acc("Echar"); ver("gana en la maquinita", await resuelve() and j.est.arcade, j.est.arcade)
+	# La vida sumada de a poco es igual a la recalculada
+	var inc: PackedFloat32Array = w.peso_limpio.duplicate(); w.calcular_vida(); var dif := 0.0; for i in inc.size(): dif = maxf(dif, absf(inc[i] - w.peso_limpio[i]))
+	ver("el color sumado coincide con el recalculado", dif < .001, dif); var vm := Array(w.meta_vida).max() as float; ver("limpiar da color", vm > .3, vm)
+	# Botón atrás de Android y partidas viejas
+	j._notification(NOTIFICATION_WM_GO_BACK_REQUEST); ver("atrás abre la bitácora", j.modo == "panel"); await seg(.4); j._notification(NOTIFICATION_WM_GO_BACK_REQUEST); ver("atrás la cierra", j.modo == "juego", j.modo)
+	for v in [{"v": 1, "monedas": 77, "basura": [0, 1, 2], "traje": 1, "mural": true}, {"v": 2, "monedas": 50, "valor": 7, "basura": [1, 2], "traje": 2, "bolsa": 1, "herramientas": ["cuchillo", "sonar"], "rescates": ["rescate_tortuga", "rescate_medusa"], "criaturas": ["payaso", "tortuga"], "retos": ["limpia_20", "inventado"], "mural": true, "pato": true, "salio_mar": true, "pos": [90, -10, 80, 0]}, {"v": 3, "monedas": 40, "basura": [3, 4], "traje": 1, "herramientas": ["cuchillo"], "rescates": ["rescate_guardian", "rescate_delfin"], "criaturas": ["payaso"], "retos": [], "zonas_ocultas": ["cueva_cristal"], "historia": {"cueva_cristal": {"paso": 2, "bitacora": true, "eco": false}}, "genero": "mujer", "herramienta_activa": "cuchillo", "salio_mar": true, "mural": false, "pos": [-78, -9, -66, 0]}]:
+		var f := FileAccess.open(j.ARCHIVO, FileAccess.WRITE); f.store_string(JSON.stringify(v)); f.close(); j.cargar(); ver("migra una partida v%d" % v.v, j.est.v == 4 and j.est.monedas == v.monedas + v.get("valor", 0) and j.est.traje == v.traje and j.est.monumentos == (["tortuga"] if v.mural else []) and j.est.basura.is_empty() and j.est.herramientas == v.get("herramientas", []), [j.est.monedas, j.est.rescates, j.est.retos, j.est.herramientas]); j._restaurar()
+	for s in Datos.MONUMENTOS + [Datos.MAQUINITA]: for k in s.salas.size(): ver("sala %s %d con pista" % [s.id, k], s.salas[k].pista != "") if s.salas[k].pista == "" else null
+func s_criaturas() -> void: # las 23 especies vuelven, se pueden ver y se descubren
+	await entrar(); var w: Mundo = j.mundo
+	for q in w.basura: j.est.basura.append(q.id)
+	for q in w.montones: j.est.montones.append(q.id)
+	for q in Datos.MONUMENTOS: j.est.monumentos.append(q.id)
+	for q in Datos.FLOTA: j.est.flota.append(q.id)
+	for q in Datos.MUROS: j.est.muros.append(q.id)
+	j.est.traje = 3; j.est.paso = Datos.HISTORIA.size(); j._restaurar(); await seg(.3)
+	for id in Datos.CRIATURAS:
+		var q: Dictionary = w.criaturas.filter(func(c): return c.id == id)[0]; var rng: float = Datos.CRIATURAS[id].rango; var t0 := Time.get_ticks_msec(); var foto_ya := false
+		while Time.get_ticks_msec() - t0 < 1800 and not j.est.criaturas.has(id):
+			var p: Vector3 = w.pos_criatura(q); var lado: Vector3 = (q.n.global_basis.z.normalized() * .8 + q.n.global_basis.x.normalized()) if q.n else Vector3(1, 0, 1); var o := p + lado.normalized() * rng * .55 + Vector3(0, 1.0, 0)
+			o.y = maxf(o.y, w.altura(o.x, o.z) + 1.2) if id != "gaviota" and id != "cangrejo" else maxf(.1, w.altura(o.x, o.z) + .1); var an := apuntar(p, o); j.pos = o; j.vel = Vector3.ZERO; j.cam_g = an[0]; j.giro = an[0]; j.cam_i = an[1]; j._sincronizar_estado_mov(true); j._pos_ant = o; await get_tree().process_frame
+		ver("descubre " + id, j.est.criaturas.has(id), w.pos_criatura(q)); if j.ficha.visible: ver("ficha de %s sin estirarse" % id, j.ficha.size.y > 100 and j.ficha.size.y < 280, j.ficha.size.y) if j.ficha.size.y >= 280 else null
+		var p2: Vector3 = w.pos_criatura(q); var n: Vector3 = Vector3(1, .4, 1); var t: float = 3.0
+		if q.n: var aa: AABB = q.n.get_aabb() if q.n is MeshInstance3D else AABB(Vector3.ONE * -.8, Vector3.ONE * 1.6); t = maxf(1.6, aa.size.length() * q.n.scale.x * .95); n = q.n.global_basis.z.normalized() + q.n.global_basis.x.normalized() * .8 + Vector3(0, .35, 0)
+		limpiar_ui(); await _sin_buzo("c_" + id, p2, n.normalized() * t); limpiar_ui()
+	ver("23 especies", j.est.criaturas.size() == 23, j.est.criaturas.size())
+func s_fps() -> void: # rendimiento: sin tope de cuadros, en los lugares más cargados
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); await entrar(); j.est.monedas = 0
+	for z in ["bahia", "jardin", "bosque", "banco", "fosa", "isla"]:
+		var d: Dictionary = Datos.de(Datos.ZONAS, z); mirar(j.mundo.suelo(d.c.x, d.c.y, 3.0) if z != "isla" else Vector3(d.c.x, 3, d.c.y), Vector3(9, 5, 13) if z != "isla" else Vector3(-17, .5, 20)); await seg(.6); var f0 := Engine.get_frames_drawn(); var t0 := Time.get_ticks_usec(); await seg(2.0)
+		print("PRUEBA fps ", z, " ", roundi((Engine.get_frames_drawn() - f0) * 1e6 / (Time.get_ticks_usec() - t0)), " tri ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), " dibujos ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " proceso ms ", snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000, .1))
 
-	# 5. Regresión multitouch: dos dedos nadar y mirar + botón acción + cerrar con 2o dedo
-	var a: Vector3 = j.pos; var g: float = j.cam_g; var h: Vector2 = j.hud.size
-	dedo(0, Vector2(200, 500)); arrastra(0, Vector2(200, 430), Vector2(0, -70))
-	dedo(1, Vector2(h.x * .7, 300)); arrastra(1, Vector2(h.x * .7 - 60, 300), Vector2(-60, 0)); await seg(1.0)
-	ver("dos dedos: nadar y mirar", j.pos.distance_to(a) > 2 and absf(j.cam_g - g) > .2, [snappedf(j.pos.distance_to(a), .1), snappedf(j.cam_g - g, .01)])
-	await foto("3_nadando")
-	dedo(1, Vector2.ZERO, false); await seg(.1)
-	ir(Vector3(0, -8, 4)); await seg(.4); await foto("3b_canasta")
-	ir(Vector3(3, -6, 3.5)); await seg(.15)
-	var b_acc: Dictionary = j.hud.botones().filter(func(q): return q.id == "accion")[0]
-	dedo(2, b_acc.r.get_center()); await get_tree().process_frame
-	ver("botón de acción con la palanca sujeta", j.modo == "panel", j.modo); await seg(.3); await foto("4_mejoras")
-	j.cerrar(); dedo(0, Vector2.ZERO, false); dedo(2, Vector2.ZERO, false)
-	j.abrir("Criaturas"); await seg(.2); dedo(0, Vector2(300, 690))
-	var cb: Button = j.panel.find_children("*", "Button", true, false).filter(func(q): return q.text == "Cerrar")[0]
-	dedo(1, cb.get_global_rect().get_center()); await get_tree().process_frame
-	dedo(1, cb.get_global_rect().get_center(), false); await get_tree().process_frame
-	ver("cerrar ventana con el segundo dedo", j.modo == "juego", j.modo); j.cerrar(); dedo(0, Vector2(300, 690), false)
-
-	# 6. Salir del mar #1: subir a la superficie (cielo brillante, mar desde arriba, barco e isla)
-	ir(Vector3(16.0, -2.0, 6.0), -2.02, 0.05)
-	j.hud.pres["sube"] = true; await seg(1.2); j.hud.pres.clear(); await seg(.5)
-	ver("sale a la superficie sobre el agua", j.estado_mov == "superficie" and j.pos.y >= -0.25 and j.camara.position.y >= 0.0, [j.estado_mov, snappedf(j.pos.y, .02), snappedf(j.camara.position.y, .02)])
-	ver("ambiente y audio cambian a superficie", j._en_sup_son and j.amb.fog_density < 0.005, [j._en_sup_son, j.amb.fog_density])
-	j.cam_g = -2.02; j.cam_i = 0.04; limpiar_ui(); await seg(.45)
-	await foto("s_superficie")
-
-	# 7. Salir del mar #2: subir a la cubierta del barco
-	ir(Vector3(3.8, 0.04, 1.4), -1.5, 0.0); await seg(.35)
-	ver("acción Subir al barco en superficie", j.accion == "Subir al barco", j.accion)
-	j._pulsa("accion"); await seg(.45)
-	ver("sube a la cubierta del barco", j.estado_mov == "barco" and absf(j.pos.y - j.mundo.barco_cubierta_y()) < 0.25 and j.est.salio_mar, [j.estado_mov, snappedf(j.pos.y, .02), snappedf(j.mundo.barco_cubierta_y(), .02), j.est.salio_mar])
-	ver("reto salir_mar completado", j.est.retos.has("salir_mar"), j.est.retos)
-	j.pos = Vector3(0.25, j.mundo.barco_cubierta_y(), 2.05); j._pos_ant = j.pos
-	j.cam_g = PI - 0.28; j.giro = 0.4; j.cam_i = -0.06; j.cam_p = Vector3(999, 0, 0); limpiar_ui(); await seg(.55)
-	await foto("s_barco_cubierta")
-	j.bajar_al_agua(); await seg(.35)
-	ver("vuelve al agua desde el barco", j.estado_mov == "superficie", j.estado_mov)
-
-	# 8. Salir del mar #3: caminar y saltar en Isla Coralina + recoger basura de playa + muelle
-	var ip_ini := Vector3(Datos.ISLA.x - 1.2, j.mundo.altura(Datos.ISLA.x - 1.2, Datos.ISLA.y + 4.8) + 0.08, Datos.ISLA.y + 4.8)
-	var dir_isl := (Vector2(j.mundo.isla_muelle_pos.x, j.mundo.isla_muelle_pos.z) - Vector2(ip_ini.x, ip_ini.z)).normalized()
-	var g_isl := atan2(dir_isl.x, dir_isl.y)
-	ir(ip_ini, g_isl, -0.04); await seg(.35)
-	ver("camina en tierra firme sobre Isla Coralina", j.estado_mov == "tierra" and j.mundo.es_tierra(j.pos.x, j.pos.z), [j.estado_mov, snappedf(j.pos.y, .02)])
-	dedo(0, Vector2(200, 500)); arrastra(0, Vector2(200, 430), Vector2(0, -70)); await seg(.55); dedo(0, Vector2.ZERO, false); await seg(.25)
-	var anim_cam_ok: bool = j.anim.has_animation("caminar")
-	ver("buzo tiene animación caminar", anim_cam_ok, j.anim.get_animation_list())
-	# Encuadrar limpio: playa dorada, buzo en pie, palmeras, cangrejo y muelle con sombrilla al fondo
-	var p_foto_isl := Vector3(Datos.ISLA.x - 4.8, j.mundo.altura(Datos.ISLA.x - 4.8, Datos.ISLA.y - 6.6) + 0.06, Datos.ISLA.y - 6.6)
-	var ang_isl := apuntar_a(j.mundo.isla_muelle_pos + Vector3(0, 1.0, 0), p_foto_isl)
-	ir(p_foto_isl, ang_isl[0], -0.04); await seg(.35); limpiar_ui(); await seg(.15); await foto("s_isla")
-	# Salto en tierra
-	var y_suelo: float = j.pos.y
-	j.hud.pres["sube"] = true; await seg(.18); j.hud.pres.clear()
-	ver("salta en Isla Coralina", j.pos.y > y_suelo + 0.35, [snappedf(y_suelo, .02), snappedf(j.pos.y, .02)])
-	await seg(.75)
-	# Basura de playa y estación del muelle
-	var b_playa: Array = j.mundo.basura.filter(func(q): return q.get("en_tierra", false) and q.vivo)
-	if not b_playa.is_empty():
-		var bp0: Dictionary = b_playa[0]
-		ir(bp0.p + Vector3(0.4, 0.2, 0.4), g_isl, -0.05); await seg(.55)
-		ver("recoge basura en la playa", not bp0.vivo or bp0.va > 0, [bp0.id, bp0.tipo])
-	ir(j.mundo.isla_muelle_pos + Vector3(0, 0.3, 0), g_isl, -0.05); await seg(.35)
-	ver("muelle de la isla funciona como estación", j.en_muelle() and j.en_estacion(), [j.en_muelle(), j.accion])
-
-	# 9. Recolectar >= 120 monedas Y >= 20 piezas (reto limpia_20) + vida incremental vs recalculada
-	var viajes := await recolectar_hasta(135, 20, true, 16)
-	ver("junta 120 monedas", j.est.monedas >= 120, ["viajes", viajes, "monedas", j.est.monedas])
-	ver("reto limpia_20 completado", j.est.retos.has("limpia_20"), [j.est.basura.size(), j.est.retos])
-	await seg(.5)
-	var inc: PackedFloat32Array = j.mundo.meta_vida.duplicate()
-	j.mundo.calcular_vida()
-	var dif := 0.0; var medio := 0
-	for i in inc.size():
-		dif = maxf(dif, absf(inc[i] - j.mundo.meta_vida[i]))
-		medio += int(inc[i] > .15 and inc[i] < .95)
-	ver("el color sumado de a poco coincide con el recalculado", dif < .001 and medio > 50, [dif, "celdas a medias", medio])
-
-	# 10. Rescate #1: tortuga atrapada (a mano) -> s_rescate_antes.png + verificación tool-gating en delfín
-	var rt := buscar_rescate("rescate_tortuga")
-	var rt_pos: Vector3 = j._rescate_pos(rt)
-	var pos_rt := rt_pos + Vector3(3.6, 0.2, 3.0)
-	var cam_rt := apuntar_a(rt_pos + Vector3(-0.7, 0.2, 0.0), pos_rt)
-	ir(pos_rt, cam_rt[0], cam_rt[1]); await seg(.45); limpiar_ui(); await seg(.15)
-	ver("tortuga atrapada visible con trampa y SOS", (not rt.libre) and rt.trampa.visible and rt.sos.visible and j.accion == "Liberar Tortuga joven", [rt.libre, rt.trampa.visible, rt.sos.visible, j.accion])
-	await foto("s_rescate_antes")
-	var mon_ant: int = j.est.monedas
-	j._pulsa("accion"); await seg(.5)
-	ver("libera tortuga sin herramienta y recibe premio", rt.libre and (not rt.trampa.visible) and (not rt.sos.visible) and j.est.rescates.has("rescate_tortuga") and j.est.monedas > mon_ant, [rt.libre, j.est.rescates, j.est.monedas - mon_ant])
-	ver("reto primer_rescate completado", j.est.retos.has("primer_rescate"), j.est.retos)
-
-	# Verificar que rescate_delfin pide cuchillo antes de comprarlo
-	var rd := buscar_rescate("rescate_delfin")
-	var rd_pos: Vector3 = j._rescate_pos(rd)
-	ir(rd_pos + Vector3(-3.2, 0.4, -2.5), 0.8, -0.1); await seg(.35)
-	ver("delfín atrapado bloqueado sin cuchillo", j.accion == "Falta: Cuchillo corta-redes", j.accion)
-	j._pulsa("accion"); await seg(.25)
-	ver("no libera delfín sin cuchillo", not rd.libre, rd.libre)
-
-	# 11. Comprar traje + abrir tienda de Herramientas + comprar cuchillo y sonar -> s_herramientas.png
-	ir(Vector3(0, -6, 3)); await seg(.25)
-	var m0: int = j.est.monedas
-	j.abrir("Mejoras"); await seg(.15)
-	var bt: Button = j.panel.find_child("compra_traje", true, false); bt.pressed.emit(); await seg(.15)
-	ver("compra el traje", j.est.traje == 1 and m0 - j.est.monedas == 120, [j.est.traje, m0 - j.est.monedas])
-	j.cerrar()
-	if j.est.monedas < 95: await recolectar_hasta(100, 0, true, 8)
-	ir(Vector3(0, -6, 3)); await seg(.2)
-	j.abrir("Herramientas"); await seg(.2)
-	for hk in ["cuchillo", "sonar"]:
-		var bh: Button = j.panel.find_child("compra_h_" + hk, true, false)
-		if bh and not bh.disabled: bh.pressed.emit(); await seg(.18)
-	ver("compra cuchillo y sonar en Herramientas", j.est.herramientas.has("cuchillo") and j.est.herramientas.has("sonar"), j.est.herramientas)
-	await seg(.2); await foto("s_herramientas")
-	j.cerrar()
-
-	# 12. Rescate #2 con cuchillo: liberar delfín atrapado en superficie -> s_rescate_despues.png (y mantarraya!)
-	rd_pos = j._rescate_pos(rd)
-	var cam_rd := apuntar_a(rd_pos, rd_pos + Vector3(-3.8, 0.55, -3.2))
-	ir(rd_pos + Vector3(-3.8, 0.55, -3.2), cam_rd[0], cam_rd[1]); await seg(.35)
-	ver("acción liberar delfín con cuchillo", j.accion == "Liberar Delfín atrapado", j.accion)
-	j._pulsa("accion"); await seg(.75)
-	ver("libera delfín atrapado con cuchillo", rd.libre and not rd.trampa.visible and j.est.rescates.has("rescate_delfin"), [rd.libre, j.est.rescates])
-	j.ficha.visible = false; await foto("s_rescate_despues")
-
-	var rm := buscar_rescate("rescate_mantarraya")
-	ir(j._rescate_pos(rm) + Vector3(3.2, 0.6, 2.8)); await seg(.35)
-	j._pulsa("accion"); await seg(.35)
-	ver("libera mantarraya con cuchillo", rm.libre and j.est.rescates.has("rescate_mantarraya"), j.est.rescates)
-
-	# 13. Activar Sonar 3D -> s_sonar.png
-	ir(Vector3(-22, -7.5, 10), -2.2, -0.06); limpiar_ui(); await seg(.35)
-	var b_son: Array = j.hud.botones().filter(func(q): return q.id == "sonar")
-	ver("botón Sonar visible en HUD", not b_son.is_empty(), b_son.size())
-	j._pulsa("sonar"); await seg(.48); j.ficha.visible = false
-	ver("sonar activo con pulso 3D", j.t_sonar > 10.0 and j.mundo.sonar_nodo.visible, [snappedf(j.t_sonar, .1), j.mundo.sonar_nodo.visible])
-	await foto("s_sonar")
-
-	# 14. Comprar resto de herramientas (pinzas, linterna, aspiradora) + probar rescate con pinzas
-	if j.est.monedas < 260: await recolectar_hasta(265, 0, false, 10)
-	ir(Vector3(0, -6, 3)); await seg(.2)
-	j.abrir("Herramientas"); await seg(.15)
-	for hk in ["pinzas", "linterna", "aspiradora"]:
-		var bh: Button = j.panel.find_child("compra_h_" + hk, true, false)
-		if bh and not bh.disabled: bh.pressed.emit(); await seg(.15)
-	j.cerrar()
-	ver("compra las 5 herramientas", j.est.herramientas.size() == 5, j.est.herramientas)
-	ver("reto herramientas_3 completado", j.est.retos.has("herramientas_3"), j.est.retos)
-	var rcab := buscar_rescate("rescate_caballito")
-	ir(j._rescate_pos(rcab) + Vector3(2.8, 0.5, 2.8)); await seg(.35)
-	j._pulsa("accion"); await seg(.35)
-	ver("libera caballito con pinzas", rcab.libre and j.est.rescates.has("rescate_caballito"), j.est.rescates)
-
-	# 15. Regresión Hoya Azul (con linterna abisal!) -> 5_hoya.png
-	ir(Vector3(58, -24, 60), 0.0, -0.15); j.hud.pres["baja"] = true; await seg(3.0); j.hud.pres.clear()
-	ver("baja a la hoya", j.pos.y < -30, snappedf(j.pos.y, .1)); limpiar_ui(); await seg(.15); await foto("5_hoya")
-
-	# 16. Descubrir las 11 especies (bucle por tiempo real, independiente de FPS!) + ficha no se estira
-	var alto := 0.0
-	for cid in Datos.CRIATURAS.keys():
-		if j.est.criaturas.has(cid): continue
-		var candidatos: Array = j.mundo.criaturas.filter(func(c): return c.id == cid)
-		if candidatos.is_empty(): continue
-		var q: Dictionary = candidatos[0]
-		var rng: float = float(Datos.CRIATURAS[cid].rango)
-		var off := Vector3(-2.6, 0.6, -4.0)
-		if cid == "ballena": off = Vector3(-7.0, 1.5, -8.5)
-		elif cid == "gaviota": off = Vector3(0.0, -6.5, 5.0)
-		elif cid == "cangrejo": off = Vector3(1.8, 1.2, 1.8)
-		elif cid == "delfin": off = Vector3(-4.0, 0.4, -4.5)
-		elif cid == "mantarraya": off = Vector3(-3.8, 0.8, -5.0)
-		var t0 := Time.get_ticks_msec()
-		while Time.get_ticks_msec() - t0 < 1500:
-			var p: Vector3 = j.mundo.pos_criatura(q)
-			var dest := p + off
-			if cid == "gaviota": dest = Vector3(p.x + 3.0, maxf(0.1, j.mundo.altura(p.x + 3.0, p.z + 3.0) + 0.1), p.z + 3.0)
-			elif cid == "cangrejo": dest = Vector3(p.x + 2.2, maxf(0.1, j.mundo.altura(p.x + 2.2, p.z + 2.2) + 0.1), p.z + 2.2)
-			else: dest.y = maxf(dest.y, j.mundo.altura(dest.x, dest.z) + 1.1)
-			if dest.distance_to(p) > rng * 0.8:
-				dest = p + (dest - p).normalized() * (rng * 0.65)
-			var ang := apuntar_a(p, dest)
-			j.pos = dest; j.vel = Vector3.ZERO; j.cam_g = ang[0]; j.giro = ang[0]; j.cam_i = ang[1]
-			j._sincronizar_estado_mov(true); j._pos_ant = j.pos
-			await get_tree().process_frame
-			if j.est.criaturas.has(cid): break
-		await seg(.35)
-		if j.ficha.visible: alto = maxf(alto, j.ficha.size.y)
-	ver("la ficha de criatura no se estira", alto > 100 and alto < 260, alto)
-	ver("descubre todas las 11 especies", j.est.criaturas.size() == 11, [j.est.criaturas.size(), j.est.criaturas])
-	ver("reto fauna_8 completado", j.est.retos.has("fauna_8"), j.est.retos)
-
-	# Capturas de fauna (clásica + nuevas: mantarraya y ballena)
-	var fot := 6
-	for k in ["tortuga", "payaso", "cirujano"]:
-		var q: Dictionary = j.mundo.criaturas.filter(func(c): return c.id == k)[0]
-		limpiar_ui()
-		for i in 30:
-			var p: Vector3 = j.mundo.pos_criatura(q)
-			var dest := p + Vector3(-1.8, .4, -3.8)
-			var ang := apuntar_a(p, dest)
-			j.pos = dest; j.vel = Vector3.ZERO; j.cam_g = ang[0]; j.giro = ang[0]; j.cam_i = ang[1]
-			await get_tree().process_frame
-		await foto("%d_%s" % [fot, k]); fot += 1
-	for nf in [["mantarraya", Vector3(-4.2, 1.0, -5.0)], ["ballena", Vector3(-9.5, 2.2, -10.5)]]:
-		var q: Dictionary = j.mundo.criaturas.filter(func(c): return c.id == nf[0])[0]
-		limpiar_ui()
-		for i in 30:
-			var p: Vector3 = j.mundo.pos_criatura(q)
-			var dest: Vector3 = p + nf[1]
-			var ang := apuntar_a(p, dest)
-			j.pos = dest; j.vel = Vector3.ZERO; j.cam_g = ang[0]; j.giro = ang[0]; j.cam_i = ang[1]
-			await get_tree().process_frame
-		await foto("s_fauna_" + nf[0])
-
-	# 17. Pestañas Criaturas (grid 3 cols), Retos y Mapa v2 interactivo (con SOS + focos de basura activos!)
-	j.abrir("Criaturas"); await seg(.25)
-	var grids: Array = j.panel.find_children("*", "GridContainer", true, false)
-	var tex_ok := 0
-	for tr in j.panel.find_children("*", "TextureRect", true, false):
-		if tr.texture != null: tex_ok += 1
-	ver("Criaturas usa grid de 3 columnas con 11 retratos", (not grids.is_empty()) and grids[0].columns == 3 and tex_ok == 11, [grids.size(), grids[0].columns if not grids.is_empty() else 0, tex_ok])
-	await foto("s_criaturas_grid")
-
-	j.abrir("Retos"); await seg(.25)
-	ver("pestaña Retos muestra retos completados", j.est.retos.size() >= 5, j.est.retos)
-	await foto("s_retos")
-
-	j.abrir("Mapa"); await seg(.3)
-	await foto("s_mapa_v2")
-	var b_wp: Array = j.panel.find_children("*", "Button", true, false).filter(func(q): return q.text == "Ir a la Isla")
-	ver("Mapa tiene botón de ruta interactiva", not b_wp.is_empty(), b_wp.size())
-	if not b_wp.is_empty(): b_wp[0].pressed.emit(); await seg(.2)
-	ver("ruta interactiva activa ruta_fija y cierra panel", j.ruta_fija != null and j.ruta_fija.nombre == "Isla Coralina" and j.modo == "juego", [j.ruta_fija, j.modo])
-	j.ruta_fija = null
-
-	# 18. Regresión Mural y Puzzle 2D
-	ir(j.mundo.mural_pos + j.mundo.mural_frente * 2.4, atan2(-j.mundo.mural_frente.x, -j.mundo.mural_frente.z), 0); limpiar_ui(); await seg(.5)
-	await foto("9_mural"); ver("acción del mural", j.accion == "Entrar al mural", j.accion)
-	j._pulsa("accion"); await seg(.75); await foto("10_transicion")
-	while j.modo != "puzzle": await seg(.05)
-	await seg(.4); dedo(0, Vector2(500, 400)); arrastra(0, Vector2(560, 400), Vector2(60, 0)); await seg(.1); dedo(0, Vector2.ZERO, false); await seg(.3)
-	ver("deslizar en el puzzle", j.puzzle.est.buzo.x == 2, j.puzzle.est.buzo); await foto("11_puzzle"); j.puzzle.cargar()
-	for s in ["DDSDD", "AASSASSSASSSDDDAAAAAWWWWDWWDDDSSSAWWWAAASSSSSSDDD"]:
-		for c in s:
-			while not j.puzzle.quieto(): await get_tree().process_frame
-			j.puzzle.mueve({"D": Vector2i.RIGHT, "A": Vector2i.LEFT, "W": Vector2i.UP, "S": Vector2i.DOWN}[c])
-		await seg(1.7)
-	while j.modo != "juego": await seg(.05)
-	ver("mural resuelto", j.est.mural)
-
-	# 19. Regresión Pato
-	ir(j.mundo.pato_pos + Vector3(3.5, .3, 4), atan2(-3.5, -4), -.05); limpiar_ui(); await seg(.5)
-	await foto("12_pato"); j._pulsa("accion"); ver("pato", j.est.pato)
-
-	# 20. Guardado y carga completa (v2 + migración v1)
-	j.guardar()
-	var snap_b: int = j.est.basura.size()
-	var snap_h: Array = j.est.herramientas.duplicate()
-	var snap_r: Array = j.est.rescates.duplicate()
-	var snap_rt: Array = j.est.retos.duplicate()
-	var snap_c: Array = j.est.criaturas.duplicate()
-	j.est = {}; j.cargar()
-	ver("guardado v2 completo",
-		j.est.v == 2 and j.est.basura.size() == snap_b and j.est.herramientas == snap_h and j.est.rescates == snap_r and j.est.retos == snap_rt and j.est.criaturas == snap_c and j.est.salio_mar and j.est.mural and j.est.pato and j.est.traje == 1,
-		[j.est.v, j.est.basura.size(), j.est.herramientas.size(), j.est.rescates.size(), j.est.retos.size(), j.est.criaturas.size(), j.est.salio_mar])
-	var fv1 := FileAccess.open(j.ARCHIVO, FileAccess.WRITE)
-	fv1.store_string(JSON.stringify({"v": 1, "monedas": 77, "basura": [0, 1, 2], "traje": 1, "mural": true}))
-	fv1.close()
-	j.cargar()
-	ver("migración guardado v1 a v2", j.est.v == 2 and j.est.monedas == 77 and j.est.basura.size() == 3 and j.est.herramientas is Array and j.est.rescates is Array and j.est.retos is Array and j.est.salio_mar == false, [j.est.v, j.est.monedas])
-
-	# 21. Arrecife 100% vivo + pruebas de calidad baja y modo pixel
-	for q in j.mundo.basura:
-		q.vivo = false; q.nodo.visible = false
-		if not j.est.basura.has(q.id): j.est.basura.append(q.id)
-	j.mundo.calcular_vida(); limpiar_ui()
-	ir(Vector3(4, -11.5, -4), 2.6, -.12); await seg(2.4); await foto("13_arrecife_vivo")
-	j.get_viewport().scaling_3d_scale = .56; ir(Vector3(4, -11.5, -4), 2.6, -.12); await seg(.6); await foto("16_baja_calidad")
-	j._pix(60); await seg(.1); await foto("17_baja_calidad_pixel"); j._pix(0); j.get_viewport().scaling_3d_scale = 1.0
-
-	# 22. Métricas de rendimiento y limpieza
-	var fps := Engine.get_frames_per_second()
-	var tri := Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
-	var dib := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
-	print("PRUEBA fps Mac ", fps, " tri ", tri, " dibujos ", dib)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(j.ARCHIVO))
-	print("PRUEBA FIN fallos=", fallos)
-	get_tree().quit(fallos)
+func s_mirada() -> void: # fotos rápidas de lo último que cambió
+	await entrar(); var w: Mundo = j.mundo
+	for id in ["tortuga", "cangrejo", "delfin"]: var m: Dictionary = Datos.de(w.monumentos, id); await _sin_buzo("x_" + id, m.p, m.frente * 7.5 + Vector3(0, .8, 0))
+	ir(Vector3(0, -8, 6)); j.abrir("Mapa"); await seg(.3); await foto("x_mapa"); j.cerrar()
+	var ar := {"p": w.arcade_pos, "frente": Basis(Vector3.UP, -.8).z, "d": Datos.MAQUINITA, "id": "arcade"}; ir(ar.p + ar.frente * 4.0); await seg(.2); j._entrar_reto(ar); while j.modo != "puzzle": await seg(.05)
+	await seg(.6); await foto("x_arcade"); j._pulsa("salir"); while j.modo != "juego": await seg(.05)
+	var c: Dictionary = j._pantalla_carga(); c.barra.value = 62; await seg(.3); await foto("x_carga")
+func s_perfil() -> void: # cuánto tarda cada parte del código por cuadro, en milisegundos
+	await entrar(); var w: Mundo = j.mundo
+	for z in ["jardin", "banco", "isla"]:
+		var d: Dictionary = Datos.de(Datos.ZONAS, z); mirar(w.suelo(d.c.x, d.c.y, 3.0) if z != "isla" else Vector3(d.c.x, 3, d.c.y), Vector3(9, 5, 13) if z != "isla" else Vector3(-17, .5, 20)); await seg(.5); var r := {}
+		for p in [["mundo", func(): w.actualizar(.016, j.camara.position)], ["cerca", func(): j._cerca()], ["acciones", func(): j._acciones()], ["recoger", func(): j._recoger(.001)], ["descubrir", func(): j._descubrir(.0001)], ["objetivo", func(): j.t_meta = 1.0; j._objetivo(.0)], ["objetivo_lleno", func(): j.t_meta = -1.0; j._objetivo(.0)], ["nadar", func(): j._nadar(.0001)], ["camara", func(): j._camara(.0001)], ["ambiente", func(): j._ambiente(.001)], ["botones", func(): j.hud.botones()], ["postura", func(): j._postura(.0001)]]:
+			var t0 := Time.get_ticks_usec(); for i in 60: p[1].call()
+			r[p[0]] = snappedf((Time.get_ticks_usec() - t0) / 60000.0, .001)
+		print("PRUEBA perfil ", z, " ", r)

@@ -12,7 +12,16 @@ uniform float brillo = 0.0;
 uniform float rugoso = 0.6;
 uniform float tono = 0.0;
 uniform float cerca = 0.0;
-uniform float lado = 280.0;
+uniform float lado = 576.0;
+uniform float ritmo = 8.0;    // velocidad del nado
+uniform float largo = 1.0;    // tamaño del animal: reparte la ondulación
+uniform float ondula = 0.0;   // nado de arriba abajo (mamíferos)
+uniform float aletea = 0.0;   // alas y aletas largas
+uniform float encoge = 0.0;   // desechos que desaparecen donde el mar está limpio
+uniform float piedra = 0.0;   // estatuas de los guardianes
+uniform float mugre = 0.0;    // costra que se talla con el cepillo
+uniform float interior = 0.0; // dentro de una cueva no llega el sol
+varying vec3 op;
 #ifdef CON_NORMAL
 uniform sampler2D relieve : hint_normal, filter_linear_mipmap;
 #endif
@@ -23,7 +32,12 @@ void vertex() {
 	float h = max(VERTEX.y, 0.0);
 	VERTEX.x += sin(TIME * 1.1 + f + h * 0.7) * h * vaiven;
 	VERTEX.z += cos(TIME * 0.8 + f + h * 0.6) * h * vaiven * 0.7;
-	VERTEX.x += sin(TIME * 8.0 + VERTEX.z * 3.6 + f * 9.0) * nado * smoothstep(0.35, -0.9, VERTEX.z);
+	op = VERTEX;
+	float z = VERTEX.z / largo; float fa = TIME * ritmo + z * 3.6 + f * 1.5;
+	VERTEX.x += sin(fa) * nado * smoothstep(0.35, -0.9, z);
+	VERTEX.y += sin(fa) * ondula * smoothstep(0.45, -1.0, z);
+	VERTEX.y += sin(TIME * ritmo + f - abs(VERTEX.x) / largo * 1.4) * aletea * pow(abs(VERTEX.x) / largo, 1.5);
+	if (encoge > 0.0) VERTEX *= 1.0 - encoge * smoothstep(0.28, 0.85, textureLod(vida, b.xz / lado + 0.5, 0.0).r);
 	VERTEX.y += sin(TIME * 1.3 + f * 5.0) * flota;
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -39,6 +53,12 @@ void fragment() {
 	float g = dot(c, vec3(0.3, 0.59, 0.11));
 	// Sin limpiar, el coral está blanqueado; al limpiar vuelve el color.
 	c = mix(vec3(sqrt(g) * 0.78 + 0.10) * vec3(0.95, 0.91, 0.82), max(mix(vec3(g), c, 1.18), vec3(0.0)) * 1.12, smoothstep(0.1, 0.95, v));
+	c = mix(c, vec3(0.50, 0.50, 0.45) * (0.30 + 1.05 * sqrt(g)), piedra);
+	if (mugre > 0.0) {
+		float m = texture(caustica, op.xy * 0.42).r * 0.6 + texture(caustica, op.zy * 0.31 + 0.4).r * 0.6;
+		c = mix(c, mix(vec3(0.15, 0.135, 0.07), vec3(0.34, 0.36, 0.15), m) * (0.65 + 0.7 * sqrt(g)), smoothstep(0.0, 0.16, mugre * 1.35 - m) * 0.94);
+	}
+	c *= 1.0 - 0.45 * interior;
 	// Franja húmeda en la línea de flotación (casco del barco, pilotes, rocas costeras).
 	c *= mix(1.0, 0.84, mojado);
 
@@ -59,7 +79,8 @@ void fragment() {
 	float arriba = smoothstep(-0.15, 0.8, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
 	vec2 q = wp.xz + wp.y * 0.25;
 	float ca = min(texture(caustica, q * 0.115 + vec2(TIME * 0.023, TIME * 0.017)).r, texture(caustica, q * 0.137 + vec2(-TIME * 0.019, TIME * 0.026)).r);
-	float borde = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	ca *= 1.0 - interior;
+	float borde = (1.0 - interior * 0.8) * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	vec3 lf = foco.xyz - wp;
 	float alcance_foco = 0.006 / max(1.0, foco.w * 1.15);
 	float luz_foco = min(foco.w / (1.0 + 1.15 * foco.w), 0.65);

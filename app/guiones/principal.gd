@@ -1,10 +1,11 @@
 extends Node3D
-const ARCHIVO := "user://partida.json"
+var ARCHIVO := "user://partida.json"
 const MAPA_N := 224
-const MAPA_R := 130.0
+const MAPA_R := 262.0
 var est := {}
-var modo := "titulo" # titulo, juego, paso, puzzle, panel
+var modo := "carga" # carga, titulo, juego, paso, puzzle, panel, charla
 var estado_mov := "agua" # agua, superficie, tierra, barco
+var auto := false # recorrido de prueba
 var mundo := Mundo.new()
 var son := Sonido.new()
 var puzzle := Puzzle.new()
@@ -13,16 +14,22 @@ var camara := Camera3D.new()
 var sol := DirectionalLight3D.new()
 var amb := Environment.new()
 var buzo: Node3D
+var mats_buzo: Array = []
 var cuerpo := Node3D.new()
 var anim: AnimationPlayer
+var mano: BoneAttachment3D
+var herr := {} # modelos de las herramientas
 var burbujas := CPUParticles3D.new()
 var chapoteo_part := CPUParticles3D.new()
+var polvo := CPUParticles3D.new()
 var sombra := MeshInstance3D.new()
 var pixel := ColorRect.new()
 var velo := ColorRect.new()
+var capa: CanvasLayer
 var panel: Control
 var portada: Control
 var ficha: PanelContainer
+var cuadro: Control # diálogo
 var pos := Vector3(0, -10, 13)
 var vel := Vector3.ZERO
 var vel_y_tierra := 0.0
@@ -35,12 +42,14 @@ var cam_p := Vector3.ZERO
 var mira := 0.0
 var tiempo := 0.0
 var accion := ""
+var accion_f := Callable()
 var meta_txt := ""
 var meta_p = null
 var t_meta := 0.0
 var t_pres := 0.0
 var t_sonar := 0.0
 var t_paso := 0.0
+var t_vuelven := 0.0
 var pal_id := -1
 var pal_o := Vector2.ZERO
 var pal_v := Vector2.ZERO
@@ -51,25 +60,39 @@ var ult := Vector2i.ZERO
 var t_atras := -1000
 var t_ficha: Tween
 var entra := false
+var lugar := {} # guardián o maquinita donde se juega el reto
 var cerca_p = null # basura más cercana
-var rescate_cerca = null # rescate más cercano al alcance
 var ruta_fija = null # {"p": Vector3, "nombre": String, "tipo": String}
 var raton := -1 # dedo que Godot ya convierte en clic
 var segundos := {}
 var cuadros := 0
 var t_cuadros := -4.0
 var pestana := ""
+var tienda := ""
+var uso := {} # herramienta en acción: {"h", "t", "dur", "p", "fin", "anim"}
+var en_mano := ""
+var t_mano := 0.0
+var volando: Array = [] # basura que viene hacia el buzo
+var zona_limpio := {}
+var alerta := 0.0
+var turbio := 0.0
+var oscuro := 0.0
+var zona_act := ""
+var lineas: Array = []
+var i_linea := 0
+var t_linea := 0.0
+var fin_charla := Callable()
+var escena := 0.0 # segundos que la cámara sigue a Luna al final
 var _en_sup_son := false
 var _pos_ant := Vector3(0, -10, 13)
 var _mapa_h := PackedFloat32Array()
 
+# ---------- Partida ----------
+const LISTAS := ["basura", "montones", "muros", "monumentos", "tallados", "flota", "sabotajes", "boyas", "mensajes", "hablado", "criaturas", "rescates", "herramientas", "retos", "pos"]
 func nueva() -> Dictionary:
-	return {
-		"v": 2, "monedas": 0, "carga": 0, "valor": 0, "basura": [],
-		"traje": 0, "bolsa": 0, "aletas": 0, "guante": 0,
-		"criaturas": [], "rescates": [], "herramientas": [], "retos": [],
-		"salio_mar": false, "mural": false, "pato": false, "mudo": false, "pos": []
-	}
+	var e := {"v": 4, "monedas": 0, "carga": 0, "valor": 0, "traje": 0, "bolsa": 0, "aletas": 0, "guante": 0, "descargas": 0, "paso": 0, "salio_mar": false, "prologo": false, "final": false, "bitacora": false, "arcade": false, "pato": false, "mudo": false}
+	for k in LISTAS: e[k] = []
+	return e
 func val(k: String) -> float:
 	var vs: Array = Datos.MEJORAS[k].valores
 	return vs[clampi(int(est[k]), 0, vs.size() - 1)]
@@ -77,28 +100,52 @@ func cargar() -> void:
 	est = nueva()
 	if FileAccess.file_exists(ARCHIVO):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(ARCHIVO))
-		if d is Dictionary and (d.get("v") == 1.0 or d.get("v") == 2.0):
-			est.merge(d, true)
-			est.v = 2
-	for k in ["monedas", "carga", "valor", "traje", "bolsa", "aletas", "guante"]: est[k] = int(est[k])
-	est.basura = est.basura.map(func(x): return int(x))
-	for k in ["criaturas", "rescates", "herramientas", "retos"]:
-		if not (est[k] is Array): est[k] = []
-	est.salio_mar = bool(est.get("salio_mar", false))
+		if d is Dictionary:
+			if d.get("v") == 4.0: est.merge(d, true)
+			elif d.get("v") in [1.0, 2.0, 3.0]: _migrar(d) # la 3 es de feat/buzo-historia: mismo mapa chico que la 2
+	for k in ["v", "monedas", "carga", "valor", "traje", "bolsa", "aletas", "guante", "descargas", "paso"]: est[k] = int(est[k])
+	for k in LISTAS: if not (est[k] is Array): est[k] = []
+	est.basura = est.basura.map(func(x): return int(x)); est.mensajes = est.mensajes.map(func(x): return int(x))
+	est.paso = clampi(est.paso, 0, Datos.HISTORIA.size())
+func _migrar(d: Dictionary) -> void: # el mapa creció: se conserva todo lo ganado, la basura vuelve a contar
+	for k in ["monedas", "traje", "bolsa", "aletas", "guante"]: est[k] = int(d.get(k, 0))
+	est.monedas += int(d.get("valor", 0))
+	for k in ["pato", "mudo", "salio_mar"]: est[k] = bool(d.get(k, false))
+	est.criaturas = d.get("criaturas", []).filter(func(x): return Datos.CRIATURAS.has(x))
+	est.herramientas = d.get("herramientas", []).filter(func(x): return Datos.HERRAMIENTAS.has(x))
+	est.rescates = d.get("rescates", []).map(func(x): return "rescate_abisal" if x == "rescate_medusa" else x).filter(func(x): return not Datos.de(Datos.RESCATES, x).is_empty())
+	est.retos = d.get("retos", []).filter(func(x): return not Datos.de(Datos.RETOS, x).is_empty())
+	if d.get("mural", false): est.monumentos = ["tortuga"]; est.tallados = ["tortuga"]
 func guardar() -> void:
-	if modo != "titulo": est.pos = [pos.x, pos.y, pos.z, cam_g]
+	if modo in ["carga", "titulo"]: return
+	est.pos = [pos.x, pos.y, pos.z, cam_g]
+	_escribir()
+func _escribir() -> void:
 	var f := FileAccess.open(ARCHIVO, FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(est))
 
 # ---------- Montaje ----------
+const CONSEJOS := ["Donde limpias, el color vuelve y los animales regresan.", "Tu barco descarga la basura. Las herramientas las hace Inés, en la isla.", "Si no ves a dónde ir, sigue la marca amarilla.", "Las boyas rojas también reciben basura, y sirven para viajar.", "Las redes fantasma siguen pescando años después de perderse.", "Una botella de plástico tarda unos 450 años en deshacerse."]
 func _ready() -> void:
-	set_process(false); cargar(); add_child(son); add_child(mundo); mundo.construir()
+	auto = "--auto" in OS.get_cmdline_user_args()
+	for a in OS.get_cmdline_user_args(): if a.begins_with("--partida="): ARCHIVO = "user://" + a.get_slice("=", 1)
+	set_process(false)
+	capa = CanvasLayer.new(); add_child(capa)
+	var carga := _pantalla_carga() # lo primero que se ve; el mundo se arma detrás
+	for i in 2: await get_tree().process_frame
+	cargar(); add_child(son); add_child(mundo); mundo.visible = false
+	mundo.avance.connect(func(p: float, x: String): carga.barra.value = p * 80.0; carga.txt.text = x)
+	await mundo.construir()
 	amb.background_mode = Environment.BG_COLOR; amb.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; amb.ambient_light_color = Color("#a9e4e6"); amb.ambient_light_energy = .75
 	amb.fog_enabled = true; amb.fog_density = .017; amb.fog_sky_affect = 0
 	var we := WorldEnvironment.new(); we.environment = amb; add_child(we)
 	sol.rotation = Vector3(-1.05, 2.7, 0); sol.light_color = Color("#fff2d2"); sol.light_energy = 1.15; add_child(sol)
 	camara.fov = 62; camara.near = .15; camara.far = 280; add_child(camara)
 	buzo = mundo.personaje("buzo"); add_child(cuerpo); cuerpo.add_child(buzo); anim = buzo.find_children("*", "AnimationPlayer", true, false)[0]; anim.play("flotar")
+	for m in buzo.find_children("*", "MeshInstance3D", true, false): mats_buzo.append(m.material_override)
+	mano = BoneAttachment3D.new(); mano.bone_name = "mano.R"; buzo.find_children("*", "Skeleton3D", true, false)[0].add_child(mano)
+	for k in Datos.HERRAMIENTAS:
+		var d: Dictionary = Datos.HERRAMIENTAS[k]; var m := MeshInstance3D.new(); m.mesh = mundo.malla(d.modelo)[0]; m.material_override = mundo.variante(d.modelo, {"usa_vida": 0.0, "brillo": .12}); m.visible = false; m.top_level = true; m.extra_cull_margin = 1.0; add_child(m); herr[k] = m
 	burbujas.amount = 14; burbujas.lifetime = 2.2; burbujas.local_coords = false; burbujas.randomness = 1.0; burbujas.direction = Vector3.UP; burbujas.spread = 14; burbujas.gravity = Vector3(0, 1.4, 0); burbujas.initial_velocity_min = .6; burbujas.initial_velocity_max = 1.3; burbujas.scale_amount_min = .4; burbujas.scale_amount_max = 1.3
 	var em := SphereMesh.new(); em.radius = .055; em.height = .11; em.radial_segments = 18; em.rings = 10; em.material = mundo.mat_agua(6); burbujas.mesh = em; add_child(burbujas)
 	chapoteo_part.amount = 18; chapoteo_part.lifetime = .65; chapoteo_part.one_shot = true; chapoteo_part.explosiveness = .88; chapoteo_part.emitting = false; chapoteo_part.local_coords = false
@@ -109,22 +156,32 @@ func _ready() -> void:
 	sp_mat.set_shader_parameter("usa_vida", 0.0); sp_mat.set_shader_parameter("brillo", .55); sp_mat.set_shader_parameter("rugoso", .15)
 	spm.material = sp_mat; chapoteo_part.mesh = spm; add_child(chapoteo_part)
 	var qs := PlaneMesh.new(); qs.size = Vector2(2.4, 2.4); qs.material = mundo.mat_agua(5); sombra.mesh = qs; add_child(sombra)
-	var capa := CanvasLayer.new(); add_child(capa)
-	pixel.material = ShaderMaterial.new(); pixel.material.shader = load("res://shaders/pixelar.gdshader"); pixel.material.set_shader_parameter("alto", 1080.0)
+	polvo.amount = 22; polvo.lifetime = .9; polvo.one_shot = true; polvo.explosiveness = .7; polvo.emitting = false; polvo.local_coords = false; polvo.direction = Vector3.UP; polvo.spread = 80; polvo.gravity = Vector3(0, -.8, 0); polvo.initial_velocity_min = .8; polvo.initial_velocity_max = 2.4; polvo.scale_amount_min = .5; polvo.scale_amount_max = 1.6; polvo.damping_min = 1.0; polvo.damping_max = 2.0
+	var pom := SphereMesh.new(); pom.radius = .06; pom.height = .12; pom.radial_segments = 8; pom.rings = 5
+	var po_mat := sp_mat.duplicate(); var pi := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8); pi.fill(Color("#5b5230")); po_mat.set_shader_parameter("albedo", ImageTexture.create_from_image(pi)); po_mat.set_shader_parameter("brillo", .1); pom.material = po_mat; polvo.mesh = pom; add_child(polvo)
+	pixel.material = ShaderMaterial.new(); pixel.material.shader = load("res://shaders/pixelar.gdshader"); pixel.material.set_shader_parameter("alto", 1080.0); pixel.visible = false
 	velo.color = Color("#0b3440", 0)
 	for c in [pixel, puzzle, hud, velo]: c.set_anchors_preset(Control.PRESET_FULL_RECT); c.mouse_filter = Control.MOUSE_FILTER_IGNORE; capa.add_child(c)
-	puzzle.son = son; puzzle.visible = false; puzzle.termino.connect(func(): _salir_mural(true)); hud.j = self
-	_restaurar(); _portada(capa); _hacer_ficha(capa); son.mudo(est.mudo)
-	await _preparar(capa)
-	if "--auto" in OS.get_cmdline_user_args() and ResourceLoader.exists("res://pruebas/auto.gd"): add_child(load("res://pruebas/auto.gd").new())
+	puzzle.son = son; puzzle.visible = false; puzzle.termino.connect(func(): _salir_reto(true)); hud.j = self
+	_restaurar(); _portada(); _hacer_ficha(); son.mudo(est.mudo)
+	capa.move_child(carga.raiz, -1)
+	await _preparar(carga)
+	if auto and ResourceLoader.exists("res://pruebas/auto.gd"): add_child(load("res://pruebas/auto.gd").new())
 	print("MAREA lista, basura guardada: ", est.basura.size(), " ms ", Time.get_ticks_msec())
 
-# Dibuja una muestra diminuta de cada efecto detrás de la pantalla de carga: así avanza la barra y luego no hay tirones.
-func _preparar(capa: CanvasLayer) -> void:
-	var fondo := ColorRect.new(); fondo.color = Color(.09, .55, .63); fondo.set_anchors_preset(Control.PRESET_FULL_RECT); capa.add_child(fondo)
-	var im := TextureRect.new(); im.texture = load("res://icono_frente.png"); im.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; im.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; im.set_anchors_preset(Control.PRESET_FULL_RECT); fondo.add_child(im)
-	var b := ProgressBar.new(); b.show_percentage = false; b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM); b.offset_left = -190; b.offset_right = 190; b.offset_top = -58; b.offset_bottom = -36
-	b.add_theme_stylebox_override("background", _estilo(Color(Hud.TINTA, .55), 11, 0)); b.add_theme_stylebox_override("fill", _estilo(Hud.SOL, 11, 0)); fondo.add_child(b)
+func _pantalla_carga() -> Dictionary:
+	var fondo := ColorRect.new(); fondo.color = Color("#0c4a5e"); fondo.set_anchors_preset(Control.PRESET_FULL_RECT); capa.add_child(fondo)
+	var im := TextureRect.new(); im.texture = load("res://texturas/portada.jpg"); im.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; im.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED; im.set_anchors_preset(Control.PRESET_FULL_RECT); im.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; fondo.add_child(im)
+	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE); v.offset_left = 72; v.offset_right = -72; v.offset_top = -132; v.offset_bottom = -34; v.add_theme_constant_override("separation", 8); fondo.add_child(v)
+	var txt := _label("Entrando al agua", 24, Hud.ESPUMA, true); v.add_child(txt)
+	var b := ProgressBar.new(); b.show_percentage = false; b.custom_minimum_size.y = 18; b.add_theme_stylebox_override("background", _estilo(Color(Hud.TINTA, .6), 9, 0)); b.add_theme_stylebox_override("fill", _estilo(Hud.SOL, 9, 0)); v.add_child(b)
+	var c := _label(CONSEJOS[randi() % CONSEJOS.size()], 22, Hud.ESPUMA); v.add_child(c)
+	for l in [txt, c]: l.add_theme_constant_override("outline_size", 8); l.add_theme_color_override("font_outline_color", Color(Hud.TINTA, .7))
+	var t := _label("Marea Limpia", 92, Hud.ESPUMA, true); t.position = Vector2(68, 44); t.size = Vector2(900, 130); t.add_theme_color_override("font_shadow_color", Color(Hud.TINTA, .55)); t.add_theme_constant_override("shadow_offset_y", 6); t.add_theme_constant_override("shadow_offset_x", 0); fondo.add_child(t)
+	return {"raiz": fondo, "barra": b, "txt": txt}
+# Dibuja una muestra diminuta de cada efecto detrás de la pantalla de carga: así luego no hay tirones.
+func _preparar(carga: Dictionary) -> void:
+	carga.txt.text = "Llenando el tanque de aire"
 	var muestras := {}; var todos: Array = mundo.find_children("*", "GeometryInstance3D", true, false) + buzo.find_children("*", "MeshInstance3D", true, false) + [sombra, burbujas]
 	for n in todos:
 		var m: Material = n.material_override
@@ -132,42 +189,56 @@ func _preparar(capa: CanvasLayer) -> void:
 		if m == null or not (m is ShaderMaterial) or m.shader == null: continue
 		var k: String = m.shader.resource_path + n.get_class()
 		if not muestras.has(k): muestras[k] = n
-	mundo.visible = false; cuerpo.visible = false; sombra.visible = false; burbujas.visible = false; chapoteo_part.visible = false; portada.visible = false; hud.visible = false
-	camara.position = Vector3(0, -8, 0); b.max_value = muestras.size() + 1
+	cuerpo.visible = false; sombra.visible = false; burbujas.visible = false; chapoteo_part.visible = false; polvo.visible = false; portada.visible = false; hud.visible = false
+	camara.position = Vector3(0, -8, 0); var hechas := 0
 	for i in 2: await RenderingServer.frame_post_draw
 	for k in muestras:
 		var c: GeometryInstance3D = muestras[k].duplicate(0); c.visible = true; c.visibility_range_end = 0; c.position = Vector3(0, 0, -2); c.rotation = Vector3.ZERO; c.scale = Vector3.ONE * .004; c.extra_cull_margin = 100
 		if c is CPUParticles3D: c.emitting = true; c.preprocess = 1.0
-		camara.add_child(c); await RenderingServer.frame_post_draw; c.queue_free(); b.value += 1
-	mundo.visible = true; cuerpo.visible = true; burbujas.visible = true; chapoteo_part.visible = true; portada.visible = true; hud.visible = true; set_process(true)
-	for i in 2: await RenderingServer.frame_post_draw
-	var t := create_tween(); t.tween_property(fondo, "modulate:a", 0.0, .35); t.tween_callback(fondo.queue_free)
+		camara.add_child(c); await RenderingServer.frame_post_draw; c.queue_free(); hechas += 1; carga.barra.value = 80.0 + 20.0 * hechas / muestras.size()
+	mundo.visible = true; cuerpo.visible = true; burbujas.visible = true; chapoteo_part.visible = true; polvo.visible = true; portada.visible = true; hud.visible = true; modo = "titulo"; set_process(true)
+	for i in 3: await RenderingServer.frame_post_draw
+	var t := create_tween(); t.tween_property(carga.raiz, "modulate:a", 0.0, .45); t.tween_callback(carga.raiz.queue_free)
 
 func _restaurar() -> void:
-	for q in mundo.basura: q.vivo = not est.basura.has(q.id); q.nodo.visible = q.vivo
-	if mundo.has_method("restaurar_rescates"): mundo.restaurar_rescates(est.rescates)
-	mundo.calcular_vida(true)
+	zona_limpio.clear()
+	for q in mundo.basura: q.vivo = not est.basura.has(q.id); q.nodo.visible = q.vivo; if not q.vivo: _cuenta_zona(q.zona)
+	for q in mundo.montones: q.vivo = not est.montones.has(q.id); q.n.visible = q.vivo; if not q.vivo: _cuenta_zona(q.zona)
+	for q in mundo.muros: q.vivo = not est.muros.has(q.id); q.n.visible = q.vivo
+	for q in mundo.monumentos: mundo.pinta_guardian(q, 2 if est.monumentos.has(q.id) else 1 if est.tallados.has(q.id) else 0)
+	for q in mundo.flota:
+		if est.flota.has(q.id): mundo.echa_barco(q, true)
+		else: for k in q.pts: if est.sabotajes.has(q.id + ":" + k): q.pts[k].hecho = true; q.pts[k].m.visible = false
+	for q in mundo.mensajes: q.n.visible = not est.mensajes.has(q.i)
+	mundo.restaurar_rescates(est.rescates); mundo.canto = _canto(); mundo.calcular_vida(true); mundo.poblar(_cumple); _gente_visible()
 	if est.pos.size() == 4: pos = Vector3(est.pos[0], est.pos[1], est.pos[2]); cam_g = est.pos[3]; giro = cam_g
-	_sincronizar_estado_mov(true)
-	_pos_ant = pos
+	_sincronizar_estado_mov(true); _pos_ant = pos
+func _canto() -> float: return .05 * est.monumentos.size() + (.25 if est.final else 0.0) # cada nota aclara todo el mar
+func _cuenta_zona(z: String) -> void: zona_limpio[z] = zona_limpio.get(z, 0) + 1
 
 func _notification(q: int) -> void:
-	if q == NOTIFICATION_APPLICATION_PAUSED or q == NOTIFICATION_WM_CLOSE_REQUEST: _soltar(); guardar()
-	elif q == NOTIFICATION_APPLICATION_FOCUS_OUT: _soltar()
+	if q == NOTIFICATION_APPLICATION_PAUSED or q == NOTIFICATION_WM_CLOSE_REQUEST:
+		if not auto: _soltar()
+		guardar()
+	elif q == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if not auto: _soltar()
 	elif q == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if Time.get_ticks_msec() - t_atras < 300: return # Android manda el aviso dos veces
 		t_atras = Time.get_ticks_msec()
 		match modo:
 			"panel": cerrar()
-			"puzzle": _salir_mural(false)
-			"juego": abrir("Criaturas")
+			"puzzle": _salir_reto(false)
+			"juego": if uso.is_empty(): abrir("Historia")
+			"charla": _sig_linea()
 			"titulo": get_tree().quit()
 
 # ---------- Dedos ----------
 func _soltar() -> void: segundos.clear(); dedos.clear(); hud.pres.clear(); pal_id = -1; ver_id = -1; pal_v = Vector2.ZERO
 func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch: _segundo_dedo(e)
+	if modo == "charla" and ((e is InputEventScreenTouch and e.pressed) or (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_E, KEY_SPACE, KEY_ENTER])): _sig_linea(); return
 	if modo != "juego" and modo != "puzzle": return
+	if modo == "puzzle" and e is InputEventScreenTouch and e.pressed and puzzle.toca_en(e.position): return
 	if e is InputEventScreenTouch:
 		if e.pressed:
 			var b := hud.boton_en(e.position)
@@ -185,7 +256,7 @@ func _input(e: InputEvent) -> void:
 		elif e.index == ver_id: cam_g -= e.relative.x * .0052; cam_i = clampf(cam_i - e.relative.y * .0042, -1.2, 1.0); mira = 1.5
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
-			KEY_E: _pulsa("accion")
+			KEY_E: _pulsa("girar" if modo == "puzzle" else "accion")
 			KEY_Q: _pulsa("sonar")
 			KEY_M: _pulsa("mapa")
 			KEY_Z: _pulsa("deshacer")
@@ -207,22 +278,17 @@ func _calidad(d: float) -> void:
 	if t_cuadros < 0: cuadros = 0
 	elif t_cuadros > 2.5:
 		var fps := cuadros / t_cuadros; var v := get_viewport(); t_cuadros = 0; cuadros = 0
-		if fps < 45 and v.scaling_3d_scale > .56: v.scaling_3d_scale -= .11; print("MAREA fps ", int(fps), " escala ", snappedf(v.scaling_3d_scale, .01))
+		if fps < 45 and not auto and v.scaling_3d_scale > .56: v.scaling_3d_scale -= .11; print("MAREA fps ", int(fps), " escala ", snappedf(v.scaling_3d_scale, .01))
 
 func _pulsa(b: String) -> void:
 	match b:
-		"accion":
-			if rescate_cerca != null and (accion.begins_with("Liberar ") or accion.begins_with("Falta:")): _liberar_rescate(rescate_cerca)
-			elif accion == "Subir al barco": subir_al_barco()
-			elif accion == "Mejorar equipo": abrir("Mejoras")
-			elif accion == "Tienda del muelle": abrir("Herramientas")
-			elif accion == "Saludar": _saludar()
-			elif accion == "Entrar al mural" or accion == "Volver a jugar": _entrar_mural()
-		"bitacora": abrir("Criaturas")
-		"mapa": if modo == "juego": abrir("Mapa")
+		"accion": if modo == "juego" and uso.is_empty() and accion_f.is_valid(): accion_f.call()
+		"bitacora": if uso.is_empty(): abrir("Historia")
+		"mapa": if modo == "juego" and uso.is_empty(): abrir("Mapa")
 		"sonar": if modo == "juego": activar_sonar()
 		"sonido": est.mudo = not est.mudo; son.mudo(est.mudo); guardar()
-		"salir": _salir_mural(false)
+		"salir": _salir_reto(false)
+		"girar": if modo == "puzzle": puzzle.gira()
 		"deshacer": if modo == "puzzle": puzzle.deshacer()
 		"reiniciar": if modo == "puzzle" and puzzle.fin <= 0: puzzle.cargar()
 
@@ -236,11 +302,18 @@ func _process(d: float) -> void:
 	if t_sonar > 0.0: t_sonar = maxf(0.0, t_sonar - dt)
 	if modo == "puzzle": _mover2d(dt); puzzle.actualizar(dt); return
 	if modo == "panel": return
-	if modo == "juego": _nadar(dt); _recoger(dt); _descargar(); _descubrir(dt); _acciones()
-	if modo == "paso" and entra: # el buzo nada hacia adentro del mural
-		var o := mundo.mural.position + Vector3(0, 3.3, 0); pos = pos.lerp(o, 1 - exp(-dt * 3.2)); giro = lerp_angle(giro, atan2(-mundo.mural_frente.x, -mundo.mural_frente.z), minf(1, dt * 8)); cuerpo.scale = Vector3.ONE * clampf(pos.distance_to(o) / 2.4, .04, 1)
-	sombra.visible = modo != "titulo"
-	_postura(dt); _camara(dt); _ambiente(); mundo.actualizar(dt, camara.position, est.mural)
+	if modo == "juego":
+		if escena > 0.0: # la cámara sigue a Luna; cualquier dedo la suelta
+			escena -= dt; var lu: Vector3 = mundo.criaturas.filter(func(c): return c.id == "ballena")[0].n.global_position - pos; cam_g = lerp_angle(cam_g, atan2(lu.x, lu.z), minf(1, dt * 3)); cam_i = lerpf(cam_i, .2, minf(1, dt * 2)); giro = cam_g
+			if pal_id >= 0 or ver_id >= 0: escena = 0.0
+		if uso.is_empty(): _nadar(dt); _acciones()
+		else: _usando(dt)
+		_recoger(dt); _descargar(); _descubrir(dt); _vigilancia(dt)
+	elif modo == "charla": vel = vel.lerp(Vector3.ZERO, minf(1, dt * 5)); _charlando(dt)
+	if modo == "paso" and entra: # el buzo nada hacia adentro del recuerdo
+		var o: Vector3 = lugar.p; pos = pos.lerp(o, 1 - exp(-dt * 3.2)); var v := o - pos; giro = lerp_angle(giro, atan2(v.x, v.z), minf(1, dt * 8)); cuerpo.scale = Vector3.ONE * clampf(pos.distance_to(o) / 2.4, .04, 1)
+	sombra.visible = modo != "titulo" and oscuro < .5
+	_postura(dt); _en_la_mano(dt); _camara(dt); _ambiente(dt); mundo.actualizar(dt, camara.position)
 	if modo == "juego": _objetivo(dt)
 	elif modo == "titulo": # el buzo saluda en la portada
 		var b := camara.global_basis; cuerpo.position = camara.position + b * Vector3(2.55, -.55 + sin(tiempo * 1.2) * .12, -5.2); var c := camara.position - cuerpo.position
@@ -296,7 +369,7 @@ func bajar_al_agua() -> void:
 	_chapoteo(pos)
 
 func _choques_horizontales() -> void:
-	for h in mundo.choques:
+	for h in mundo.choques_cerca(pos):
 		var v: Vector3 = pos - h[0]; var r: float = h[1] + .65
 		if v.length_squared() < r * r:
 			var v2 := Vector2(v.x, v.z)
@@ -308,7 +381,7 @@ func _limitar_mundo() -> void:
 	var r2 := Vector2(pos.x, pos.z)
 	if r2.length() > Datos.LIMITE:
 		r2 = r2.limit_length(Datos.LIMITE); pos.x = r2.x; pos.z = r2.y
-		_tope("La corriente te devuelve. Más allá habrá nuevas zonas")
+		_tope("La corriente te devuelve. Más allá es mar abierto")
 
 func _nadar(dt: float) -> void:
 	_sincronizar_estado_mov(false)
@@ -330,9 +403,12 @@ func _mov_agua(dt: float, e: Vector3, vmax: float) -> void:
 		var c: Vector3 = cerca_p - pos; var h := Vector2(c.x, c.z)
 		if c.length() < 10 and h.normalized().dot(Vector2(f.x, f.z).normalized()) > .5: q.y += clampf(c.y / maxf(h.length(), 1.5), -1, 1) * vmax * .8 * e.z
 	vel = vel.lerp(q, 1 - exp(-dt * 3.2)); pos += vel * dt
-	for h in mundo.choques:
+	for h in mundo.choques_cerca(pos):
 		var v: Vector3 = pos - h[0]; var r: float = h[1] + .65
 		if v.length_squared() < r * r: pos = h[0] + v.normalized() * r
+	for m in mundo.muros: # las barreras cierran la boca de las cuevas
+		if m.vivo and pos.distance_squared_to(m.p) < m.r * m.r: pos = m.p + (pos - m.p).normalized() * m.r
+	pos = mundo.saca_de_roca(pos, .95)
 	_limitar_mundo()
 	var su_raw := mundo.altura(pos.x, pos.z)
 	var su := su_raw + .95; var hondo := -val("traje")
@@ -429,6 +505,17 @@ func _tope(x: String) -> void:
 	if tiempo > t_pres: t_pres = tiempo + 6; hud.avisar(x, 3.2)
 
 func _postura(dt: float) -> void:
+	if not uso.is_empty() or (modo == "charla" and estado_mov in ["agua", "superficie"]):
+		var ob: Vector3 = uso.p - pos if not uso.is_empty() else Vector3(sin(giro), 0, cos(giro))
+		if Vector2(ob.x, ob.z).length() > .3: giro = lerp_angle(giro, atan2(ob.x, ob.z), minf(1, dt * 8))
+		var pie := estado_mov in ["tierra", "barco"]
+		inc = lerpf(inc, clampf(ob.normalized().y, -.7, .7) * .6 if not pie else 0.0, minf(1, dt * 5)); buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0 if pie else .25, minf(1, dt * 6))
+		buzo.position = Vector3(0, .08, 0) if pie else Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, -.95, 0)
+		cuerpo.position = pos + (Vector3.ZERO if pie else Vector3(0, sin(tiempo * 1.5) * .06, 0)); cuerpo.rotation = Vector3(-inc, giro, 0)
+		var an: String = uso.anim if not uso.is_empty() else "flotar"
+		if anim.current_animation != an: anim.play(an, .2)
+		anim.speed_scale = 1.15 if not uso.is_empty() else .8
+		burbujas.position = cuerpo.global_transform * (buzo.transform * Vector3(0, 1.3, .4)); return
 	var en_pie := estado_mov in ["tierra", "barco"]
 	var v := (Vector2(vel.x, vel.z).length() if en_pie else vel.length()) if modo == "juego" else 0.0
 	var k := clampf(v / val("aletas"), 0.0, 1.0)
@@ -460,6 +547,7 @@ func _postura(dt: float) -> void:
 		var ac := smoothstep(.08, .55, k); buzo.rotation.x = lerp_angle(buzo.rotation.x, lerpf(.42, 1.42, ac), minf(1, dt * 5)); buzo.position = Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, -.82, 0)
 		cuerpo.position = pos + Vector3(0, sin(tiempo * 1.5) * .08, 0); cuerpo.rotation = Vector3(-inc, giro, clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.5, .5) * -k)
 		var a := "nadar" if k > .22 else "flotar"
+		if t_mano > 0.0 and k < .75 and en_mano != "": a = Datos.HERRAMIENTAS[en_mano].anim
 		if anim.current_animation != a: anim.play(a, .45)
 		anim.speed_scale = .6 + k * .75 if a == "nadar" else .8
 	burbujas.position = cuerpo.global_transform * (buzo.transform * Vector3(0, 1.3, .4))
@@ -481,7 +569,12 @@ func _camara(dt: float) -> void:
 	if modo == "titulo":
 		var a := tiempo * .04 + 2.5; camara.position = Vector3(sin(a) * 13, maxf(-11.5, mundo.altura(sin(a) * 13, cos(a) * 13) + 2.5), cos(a) * 13); camara.look_at(Vector3(0, -10.5, 0)); return
 	if modo == "paso":
-		var o := mundo.mural.position + mundo.mural_frente * 4.4 + Vector3(0, 3.4, 0); camara.position = camara.position.lerp(o, 1 - exp(-dt * 3.6)); camara.look_at(mundo.mural.position + Vector3(0, 3.35, 0)); return
+		var o: Vector3 = lugar.p + lugar.frente * 6.0 + Vector3(0, .9, 0); camara.position = camara.position.lerp(o, 1 - exp(-dt * 3.6)); camara.look_at(lugar.p); return
+	if modo == "charla":
+		var quien: String = lineas[i_linea][0] if i_linea < lineas.size() else ""; var obj := pos + Vector3(0, .9, 0); var fr := Vector3(sin(giro), 0, cos(giro))
+		if mundo.gente.has(quien) and mundo.gente[quien].n.visible and mundo.pos_gente(quien).distance_to(pos) < 14.0: obj = mundo.pos_gente(quien) + Vector3(0, 1.25, 0); fr = mundo.gente[quien].n.global_basis.z
+		var c := obj + fr * 3.1 + fr.cross(Vector3.UP) * 1.1 + Vector3(0, .35, 0); c.y = maxf(c.y, mundo.altura(c.x, c.z) + .6)
+		cam_p = cam_p.lerp(c, 1 - exp(-dt * 5)); camara.position = cam_p; camara.look_at(obj + Vector3(0, -.32, 0)); return
 	var f := Vector3(sin(cam_g) * cos(cam_i), sin(cam_i), cos(cam_g) * cos(cam_i))
 	var en_pie := estado_mov in ["tierra", "barco"]
 	var dist := 5.6 if en_pie else 5.8
@@ -493,10 +586,14 @@ func _camara(dt: float) -> void:
 	var rayo := q - piv; var largo := rayo.length()
 	if largo > .01:
 		rayo /= largo; var libre := largo
-		for h in mundo.choques:
+		for h in mundo.choques_cerca(piv):
 			var v: Vector3 = piv - h[0]; var b := v.dot(rayo); var c: float = v.length_squared() - h[1] * h[1]
 			if c > 0 and b < 0 and b * b > c: libre = minf(libre, -b - sqrt(b * b - c) - .15)
-		q = piv + rayo * clampf(libre, 2.4, largo)
+		if not mundo.cueva_de(piv).is_empty(): # dentro de una cueva la cámara tampoco atraviesa la roca
+			for i in range(1, 13):
+				if mundo.en_roca(piv + rayo * (largo * i / 12.0), .45): libre = minf(libre, largo * (i - 1) / 12.0); break
+			q = piv + rayo * clampf(libre, 1.3, largo)
+		else: q = piv + rayo * clampf(libre, 2.4, largo)
 	var piso := mundo.altura(q.x, q.z) + .68
 	if en_pie: q.y = clampf(q.y, maxf(piso, .55), 24.0)
 	elif estado_mov == "superficie": q.y = clampf(q.y, maxf(piso, .45), 14.0)
@@ -506,136 +603,144 @@ func _camara(dt: float) -> void:
 	if cam_p.distance_to(q) > 30: cam_p = q
 	cam_p = cam_p.lerp(q, 1 - exp(-dt * 9)); camara.position = cam_p; camara.look_at(pos + f * 4 + Vector3(0, alt_ojo, 0))
 
-const TONOS := [[0.0, "#35c3cd", .015], [-14.0, "#1d9fb4", .0185], [-26.0, "#1482a8", .021], [-44.0, "#11589a", .022]]
-func _ambiente() -> void:
-	var y := camara.position.y
+const TONOS := [[0.0, "#35c3cd", .014], [-14.0, "#1d9fb4", .017], [-26.0, "#1482a8", .0195], [-44.0, "#11589a", .021], [-78.0, "#0d2f66", .024]]
+const TONO_CUEVA := {"cristales": "#1b2c66", "manaties": "#1d4a45", "luna": "#26308c"}
+var tono_cueva := Color("#1b2c66")
+const TURBIOS := ["#7c8648", "#5f6b36", "#3d4a2c", "#24321f"] # agua sucia, de arriba hacia abajo
+func _ambiente(dt: float) -> void:
+	var cp := camara.position; var y := cp.y
+	var sucio := 1.0 - smoothstep(.12, .85, mundo.vida_en(cp.x, cp.z)); turbio = lerpf(turbio, sucio, minf(1, dt * 1.4)) if tiempo > .3 else sucio
+	var cv := mundo.dentro_de_cueva(pos) if modo != "titulo" else 0.0; var qc := mundo.cueva_de(pos); if not qc.is_empty(): tono_cueva = Color(TONO_CUEVA[qc.id])
+	oscuro = lerpf(oscuro, cv, minf(1, dt * 2.2))
+	for m in mats_buzo: m.set_shader_parameter("interior", oscuro * .7)
 	var en_sup_audio := (y >= 0.0 or estado_mov in ["tierra", "barco"]) and modo != "titulo"
-	if en_sup_audio != _en_sup_son:
-		_en_sup_son = en_sup_audio
-		if son.has_method("superficie"): son.superficie(en_sup_audio)
+	if en_sup_audio != _en_sup_son: _en_sup_son = en_sup_audio; son.superficie(en_sup_audio)
 	if y >= 0.0:
-		var cielo := Color("#67d6f5")
-		amb.background_color = cielo
-		amb.fog_light_color = Color("#9ee5f7")
-		amb.fog_density = .0022
-		amb.ambient_light_color = Color("#dff6ff")
-		amb.ambient_light_energy = .92
-		sol.light_color = Color("#fff5dc")
-		sol.light_energy = 1.45
+		var cielo := Color("#67d6f5").lerp(Color("#a9b58c"), turbio * .55)
+		amb.background_color = cielo; amb.fog_light_color = Color("#9ee5f7").lerp(Color("#b3bd98"), turbio * .55); amb.fog_density = .0022 + turbio * .002
+		amb.ambient_light_color = Color("#dff6ff"); amb.ambient_light_energy = .92; sol.light_color = Color("#fff5dc"); sol.light_energy = 1.45
 		RenderingServer.global_shader_parameter_set("foco", Vector4(pos.x, pos.y + 1.4, pos.z, 0.0))
-		var l := cielo.srgb_to_linear() * 1.15
-		RenderingServer.global_shader_parameter_set("horizonte", Vector4(l.r, l.g, l.b, 1.0))
-		return
+		var l := cielo.srgb_to_linear() * 1.15; RenderingServer.global_shader_parameter_set("horizonte", Vector4(l.r, l.g, l.b, 1.0)); return
 	var i := 0
 	while i < TONOS.size() - 2 and y < TONOS[i + 1][0]: i += 1
 	var k := clampf((TONOS[i][0] - y) / (TONOS[i][0] - TONOS[i + 1][0]), 0, 1); var c := Color(TONOS[i][1]).lerp(Color(TONOS[i + 1][1]), k)
-	amb.fog_light_color = c; amb.background_color = c; amb.fog_density = lerpf(TONOS[i][2], TONOS[i + 1][2], k)
-	amb.ambient_light_color = Color("#a9e4e6"); sol.light_color = Color("#fff2d2")
-	var h := clampf((-y - 16) / 26.0, 0, 1)
-	amb.ambient_light_energy = .74 - h * .14; sol.light_energy = 1.0 - h * .65
-	var tiene_lint: bool = est.herramientas.has("linterna")
-	var lp := pos + Vector3(sin(giro) * (2.8 if tiene_lint else 2.0), 1.4, cos(giro) * (2.8 if tiene_lint else 2.0))
-	var f_luz := (clampf((-y - 11.0) / 18.0, 0.0, 1.0) * 1.75 if tiene_lint else h * .8) if modo != "titulo" else 0.0
-	RenderingServer.global_shader_parameter_set("foco", Vector4(lp.x, lp.y, lp.z, f_luz))
-	var l := c.srgb_to_linear() * 1.55; RenderingServer.global_shader_parameter_set("horizonte", Vector4(l.r, l.g, l.b, 1 - h))
+	var ks := clampf(-y / 16.0, 0.0, 2.99); var s := Color(TURBIOS[int(ks)]).lerp(Color(TURBIOS[int(ks) + 1]), ks - int(ks))
+	c = c.lerp(s, turbio * .86).lerp(tono_cueva, oscuro * .92)
+	amb.fog_light_color = c; amb.background_color = c; amb.fog_density = lerpf(TONOS[i][2], TONOS[i + 1][2], k) * (1.0 + turbio * .75 * smoothstep(-60.0, -18.0, y)) * (1.0 - oscuro * .35)
+	amb.ambient_light_color = Color("#a9e4e6").lerp(Color("#c9cf9a"), turbio * .7).lerp(tono_cueva.lightened(.62), oscuro); sol.light_color = Color("#fff2d2")
+	var hb := clampf((-y - 16) / 26.0, 0, 1)
+	amb.ambient_light_energy = (.74 - hb * .14 - turbio * .12) * (1.0 + oscuro * .15); sol.light_energy = (1.0 - hb * .65) * (1.0 - turbio * .35) * (1.0 - oscuro * .95)
+	var tiene: bool = est.herramientas.has("linterna"); var ld := 2.8 if tiene else 2.0
+	var lp := pos + Vector3(sin(giro) * ld, 1.4, cos(giro) * ld)
+	var f_luz := maxf(clampf((-y - 11.0) / 18.0, 0.0, 1.0) * 1.75, oscuro * 2.0) if tiene else maxf(hb * .8, oscuro * .55)
+	RenderingServer.global_shader_parameter_set("foco", Vector4(lp.x, lp.y, lp.z, f_luz if modo != "titulo" else 0.0))
+	var l := c * 1.04; RenderingServer.global_shader_parameter_set("horizonte", Vector4(l.r, l.g, l.b, (1 - hb) * (1.0 - turbio * .6) * (1.0 - oscuro)))
 
-# ---------- Basura, herramientas, rescates y economía ----------
-func limpio() -> float: return est.basura.size() / float(maxi(1, mundo.basura.size()))
+# ---------- Herramientas: se sacan, se usan y se ve el esfuerzo ----------
+func usar(h: String, p: Vector3, dur: float, fin: Callable, an := "") -> void:
+	_soltar(); vel = Vector3.ZERO; accion = ""; accion_f = Callable()
+	uso = {"h": h, "t": 0.0, "dur": dur, "p": p, "fin": fin, "anim": an if an != "" else Datos.HERRAMIENTAS[h].anim if h != "" else "jalar", "golpe": .15}
+	if h != "": en_mano = h; t_mano = dur + .35
+func _usando(dt: float) -> void:
+	var u := uso; u.t += dt; u.golpe -= dt; accion = ""; accion_f = Callable()
+	if u.golpe <= 0.0:
+		u.golpe = .42; _polvo(u.p + (pos - u.p).normalized() * .7, 10)
+		son.toca({"cuchillo": "corte", "cepillo": "empuja", "pinzas": "herramienta", "aspiradora": "recoge"}.get(u.h, "empuja"), randf_range(.85, 1.2))
+	if u.t >= u.dur: uso = {}; u.fin.call()
+func _polvo(p: Vector3, n := 22) -> void: polvo.amount = n; polvo.position = p; polvo.restart(); polvo.emitting = true
+func _en_la_mano(dt: float) -> void:
+	t_mano = maxf(0.0, t_mano - dt); var k := en_mano if t_mano > 0.0 else ""
+	if k == "" and est.herramientas.has("linterna") and modo in ["juego", "charla"] and estado_mov == "agua" and (pos.y < -30.0 or oscuro > .4): k = "linterna"
+	for q in herr: herr[q].visible = q == k and modo != "titulo"
+	if k == "": return
+	var b := cuerpo.global_basis.orthonormalized() * Basis(Vector3.RIGHT, (sin(tiempo * 14.0) * .22 if not uso.is_empty() and k in ["cepillo", "cuchillo"] else 0.0) + (.12 if uso.is_empty() else .3))
+	herr[k].global_transform = Transform3D(b.scaled(Vector3.ONE * 1.25), mano.global_transform * Vector3(0, .34, 0))
+func _falta(h: String) -> bool: return h != "" and not est.herramientas.has(h)
+func _donde(h: String) -> String: return "Consigue %s: %s" % [Datos.HERRAMIENTAS[h].nombre.to_lower(), Datos.TIENDAS[Datos.HERRAMIENTAS[h].donde].nombre]
+
+# ---------- Basura ----------
+func limpio() -> float: return (est.basura.size() + est.montones.size()) / float(maxi(1, mundo.basura.size() + mundo.montones.size()))
 func _recoger(dt: float) -> void:
-	var r_base := val("guante")
-	var tiene_asp: bool = est.herramientas.has("aspiradora")
 	var centro := pos + (Vector3(0, .85, 0) if estado_mov in ["tierra", "barco"] else Vector3.ZERO)
-	for q in mundo.basura:
-		if not q.vivo: continue
-		var d: Dictionary = Datos.BASURA[q.tipo]
-		var es_flot: bool = d.get("flota", false) or d.get("superficie", false)
-		if q.va > 0:
-			q.va += dt * (3.8 if (tiene_asp and es_flot) else 2.8)
-			var k := minf(1.0, q.va); q.nodo.position = q.p.lerp(centro, k * k); q.nodo.scale = Vector3.ONE * q.esc * (1 - k * .75); q.nodo.rotate_y(dt * 9)
-			if k >= 1.0:
-				q.vivo = false; q.nodo.visible = false; son.toca("recoge"); mundo.limpiar(q); _verificar_retos(); guardar()
-				if est.basura.size() == 1: hud.avisar("¡Bien! Donde limpias, el color vuelve", 3.5)
-				elif not mundo.basura.any(func(o): return o.vivo): son.toca("mejora"); hud.avisar("¡El arrecife está 100 % limpio!", 6)
-			continue
-		var r := r_base * (2.0 if (tiene_asp and es_flot) else 1.0)
-		if q.p.distance_squared_to(centro) > r * r: continue
-		var req: String = d.get("herramienta", "")
-		if req != "" and not est.herramientas.has(req):
+	for q in volando.duplicate():
+		q.va += dt * (1.7 if q.lento else 2.8); var k := minf(1.0, q.va); q.nodo.position = q.p.lerp(centro, k * k); q.nodo.scale = Vector3.ONE * q.esc * (1 - k * .75); q.nodo.rotate_y(dt * 9)
+		if k < 1.0: continue
+		volando.erase(q); q.vivo = false; q.nodo.visible = false; son.toca("recoge", randf_range(.92, 1.12)); mundo.limpiar(q); _cuenta_zona(q.zona); _verificar_retos(); guardar()
+		if est.basura.size() == 1: hud.avisar("¡Bien! Donde limpias, el color vuelve", 3.5)
+		elif limpio() >= 1.0: son.toca("mejora"); hud.avisar("¡El mar está 100 % limpio! No queda ni una tapita.", 8)
+	var r := val("guante")
+	for q in mundo.basura_cerca(centro, r):
+		if q.va > 0 or q.p.distance_squared_to(centro) > r * r: continue
+		var d: Dictionary = Datos.BASURA[q.tipo]; var req: String = d.get("herramienta", "")
+		if _falta(req):
 			if tiempo > t_pres: son.toca("lleno")
-			_tope("Necesitas %s para recoger %s" % [Datos.HERRAMIENTAS[req].nombre, d.nombre])
-			continue
+			_tope("%s no se puede mover a mano. %s" % [d.nombre, _donde(req)]); continue
 		if est.carga + d.peso > val("bolsa"):
 			if tiempo > t_pres: son.toca("lleno")
-			_tope("Bolsa llena. Descárgala en el barco o muelle" if est.carga >= val("bolsa") else "%s no cabe. Descarga en el barco o muelle" % d.nombre); continue
-		q.va = .001; est.basura.append(q.id); est.carga += d.peso; est.valor += q.valor
+			_tope("Bolsa llena. Descarga en el barco, un muelle o una boya"); continue
+		q.va = .001; q.lento = req != ""; volando.append(q); est.basura.append(q.id); est.carga += d.peso; est.valor += q.valor
+		if req != "": en_mano = req; t_mano = 1.0; son.toca("corte" if req == "cuchillo" else "herramienta"); _polvo(q.p, 14)
 
 func en_barco() -> bool: return (Vector2(pos.x, pos.z).length() < 7.5 and pos.y > -11.5) or estado_mov == "barco"
-func en_muelle() -> bool: return mundo.isla_muelle_pos != Vector3.ZERO and pos.distance_to(mundo.isla_muelle_pos) < 8.5
-func en_estacion() -> bool: return en_barco() or en_muelle()
-
+func estacion() -> Dictionary:
+	for q in mundo.estaciones:
+		if (q.id == "barco" and en_barco()) or (q.id != "barco" and pos.distance_to(q.p) < 8.5): return q
+	return {}
 func _descargar() -> void:
-	if est.carga == 0 or not en_estacion(): return
-	est.monedas += est.valor; hud.avisar("Descargaste la basura: +%d monedas" % est.valor); est.carga = 0; est.valor = 0; son.toca("moneda"); guardar()
+	var q := estacion()
+	if q.is_empty(): return
+	if q.id.begins_with("boya") and not est.boyas.has(q.id):
+		est.boyas.append(q.id); son.toca("mejora"); hud.avisar("%s: aquí puedes descargar, y viajar desde el mapa" % q.nombre, 4.5); _verificar_retos(); guardar()
+	if est.carga == 0 or not volando.is_empty(): return
+	est.monedas += est.valor; est.descargas += 1; hud.avisar("Descargaste la basura: +%d monedas" % est.valor); est.carga = 0; est.valor = 0; son.toca("moneda"); guardar()
+func _remover(m: Dictionary) -> void:
+	var asp: bool = est.herramientas.has("aspiradora")
+	usar("aspiradora" if asp else "", m.p, 1.5 if asp else 1.15, func():
+		m.golpes += 3 if asp else 1; _polvo(m.p)
+		if m.golpes < 3: m.n.scale = Vector3.ONE * m.esc * (1.0 - .24 * m.golpes); return
+		m.vivo = false; m.n.visible = false; est.montones.append(m.id); est.monedas += m.valor; son.toca("mejora"); son.toca("moneda"); hud.avisar("Deshiciste un montón de basura: +%d monedas" % m.valor, 2.6)
+		mundo.limpiar(m); _cuenta_zona(m.zona); _verificar_retos(); guardar())
+func _romper(m: Dictionary) -> void:
+	if _falta(m.d.herramienta): son.toca("lleno"); hud.avisar(_donde(m.d.herramienta), 4); return
+	usar(m.d.herramienta, m.p, 1.3, func():
+		m.golpes += 1; _polvo(m.p); m.n.scale = m.esc * (1.0 - .2 * m.golpes)
+		if m.golpes < 3: hud.avisar("¡Sigue! Ya se está aflojando", 1.8); return
+		m.vivo = false; m.n.visible = false; est.muros.append(m.id); est.monedas += m.d.premio; son.toca("rescate"); hud.avisar("%s +%d monedas" % [m.d.txt, m.d.premio], 5); _avisar_vuelta(); guardar())
 
-func falta(k: String) -> bool: return k != "traje" and est[k] < Datos.MEJORAS[k].costos.size() and est[k] > est.traje
+# ---------- Tiendas: Inés en Isla Coralina, Bruno en el faro ----------
+func en_tienda(k: String) -> bool: return pos.distance_to(mundo.pos_gente(Datos.TIENDAS[k].quien)) < 7.0
+func falta(k: String) -> bool: return k != "traje" and est[k] < Datos.MEJORAS[k].costos.size() and est[k] > est.traje + 1
 func comprar(k: String) -> void:
 	var c: Array = Datos.MEJORAS[k].costos
-	if est[k] >= c.size() or est.monedas < c[est[k]] or falta(k): return
-	est.monedas -= c[est[k]]; est[k] += 1; son.toca("mejora"); guardar(); abrir("Mejoras")
-
+	if est[k] >= c.size() or est.monedas < c[est[k]] or falta(k) or not en_tienda(Datos.MEJORAS[k].donde): return
+	est.monedas -= c[est[k]]; est[k] += 1; son.toca("mejora"); guardar(); abrir("Tienda")
 func comprar_herramienta(k: String) -> void:
-	if not Datos.HERRAMIENTAS.has(k) or est.herramientas.has(k) or not en_estacion(): return
-	var h: Dictionary = Datos.HERRAMIENTAS[k]
-	if est.monedas < int(h.costo): return
-	est.monedas -= int(h.costo); est.herramientas.append(k)
-	son.toca("herramienta")
-	_verificar_retos(); guardar(); abrir("Herramientas")
+	if not Datos.HERRAMIENTAS.has(k) or est.herramientas.has(k) or not en_tienda(Datos.HERRAMIENTAS[k].donde) or est.monedas < int(Datos.HERRAMIENTAS[k].costo): return
+	est.monedas -= int(Datos.HERRAMIENTAS[k].costo); est.herramientas.append(k); en_mano = k; t_mano = 2.0; son.toca("herramienta"); _verificar_retos(); guardar(); abrir("Tienda")
 
 func activar_sonar() -> void:
-	if not est.herramientas.has("sonar"): return
-	t_sonar = 14.0
-	if mundo.has_method("activar_sonar"): mundo.activar_sonar(pos)
-	son.toca("sonar")
-	hud.avisar("Sonar activo: basura, fauna y SOS revelados", 2.4)
+	if not est.herramientas.has("sonar") or not uso.is_empty(): return
+	usar("sonar", pos + Vector3(sin(cam_g), 0, cos(cam_g)) * 3.0, .7, func():
+		t_sonar = 14.0; mundo.activar_sonar(pos); son.toca("sonar"); hud.avisar("Sonar activo: basura, fauna y SOS revelados", 2.4))
 
-func _rescate_datos(r: Dictionary) -> Dictionary: return r.datos if r.has("datos") else r
-func _rescate_pos(r: Dictionary) -> Vector3:
-	if r.has("nodo") and r.nodo is Node3D: return r.nodo.global_position
-	if r.has("n") and r.n is Node3D: return r.n.global_position
-	return r.get("p", r.get("pos", Vector3.ZERO))
-
+func _rescate_pos(r: Dictionary) -> Vector3: return r.nodo.global_position
 func _liberar_rescate(r: Dictionary) -> void:
-	if r.get("libre", false): return
-	var rd := _rescate_datos(r)
-	var req: String = rd.get("herramienta", "")
-	if req != "" and not est.herramientas.has(req):
-		son.toca("lleno")
-		var h: Dictionary = Datos.HERRAMIENTAS[req]
-		hud.avisar("Compra %s en el barco o muelle (%d monedas)" % [h.nombre, h.costo], 4.2)
-		return
-	if req != "": son.toca("corte")
-	son.toca("rescate")
-	mundo.liberar_rescate(r)
-	var rid: String = r.get("id", rd.get("id", ""))
-	var premio: int = int(rd.get("premio", 50))
-	if not est.rescates.has(rid):
-		est.rescates.append(rid); est.monedas += premio
-	var cid: String = rd.get("criatura", "")
-	if Datos.CRIATURAS.has(cid) and not est.criaturas.has(cid):
-		est.criaturas.append(cid)
-	if ruta_fija != null and ruta_fija.get("tipo", "") == "rescate": ruta_fija = null
-	hud.avisar("¡Rescataste a %s! +%d monedas" % [rd.nombre, premio], 4.6)
-	_verificar_retos(); guardar()
+	if r.libre: return
+	var req: String = r.datos.herramienta
+	if _falta(req): son.toca("lleno"); hud.avisar(_donde(req), 4.2); return
+	usar(req, _rescate_pos(r), 2.0, func(): _liberar_ya(r))
+func _liberar_ya(r: Dictionary) -> void:
+	son.toca("rescate"); mundo.liberar_rescate(r); _polvo(_rescate_pos(r)); var rd: Dictionary = r.datos
+	if not est.rescates.has(r.id): est.rescates.append(r.id); est.monedas += int(rd.premio)
+	if rd.criatura != "ballena" and not est.criaturas.has(rd.criatura): est.criaturas.append(rd.criatura)
+	if ruta_fija != null and ruta_fija.tipo == "rescate": ruta_fija = null
+	hud.avisar("¡Rescataste a %s! +%d monedas" % [rd.nombre, rd.premio], 4.6); _verificar_retos(); guardar()
 
 func progreso_reto(r: Dictionary) -> int:
 	match r.tipo:
-		"basura": return est.basura.size()
-		"rescates": return est.rescates.size()
 		"superficie": return 1 if est.salio_mar else 0
-		"herramientas": return est.herramientas.size()
-		"criaturas": return est.criaturas.size()
-	return 0
-
+		"guinos": return int(est.pato) + int(est.arcade)
+	return est[r.tipo].size()
 func _verificar_retos() -> void:
 	var gano := false
 	for r in Datos.RETOS:
@@ -649,147 +754,289 @@ func _verificar_retos() -> void:
 	if gano: guardar()
 
 func _descubrir(dt: float) -> void:
-	var tiene_lint: bool = est.herramientas.has("linterna")
+	var lint: bool = est.herramientas.has("linterna")
 	for q in mundo.criaturas:
-		if est.criaturas.has(q.id) or not Datos.CRIATURAS.has(q.id): continue
-		var p := mundo.pos_criatura(q); var d: Dictionary = Datos.CRIATURAS[q.id]
-		var rango: float = float(d.rango) * (1.6 if (tiene_lint and (p.y < -14.0 or pos.y < -14.0)) else 1.0)
+		if not q.aqui or est.criaturas.has(q.id): continue
+		var p := mundo.pos_criatura(q); var d: Dictionary = Datos.CRIATURAS[q.id]; var rango: float = d.rango * (1.6 if lint and (p.y < -14.0 or oscuro > .4) else 1.0)
 		if p.distance_to(pos) < rango and (p - camara.position).normalized().dot(-camara.global_basis.z) > .6:
 			q.mira += dt
 			if q.mira > .7:
-				est.criaturas.append(q.id); est.monedas += int(d.premio); son.toca("descubre")
-				_mostrar_ficha(q.id, d); _verificar_retos(); guardar()
+				est.criaturas.append(q.id); est.monedas += int(d.premio); son.toca("descubre"); _mostrar_ficha(q.id, d); _verificar_retos(); guardar()
 		else: q.mira = 0
+	# Animales que vuelven y nombre de la zona al entrar
+	t_vuelven -= dt
+	if t_vuelven > 0.0: return
+	t_vuelven = 1.0; _avisar_vuelta(); var z := mundo.zona_en(pos.x, pos.z)
+	if not z.is_empty() and z.id != zona_act and Vector2(pos.x, pos.z).distance_to(z.c) < z.r: zona_act = z.id; hud.rotular(z.nombre, "%d %% limpio" % _pct(z.id))
+func _pct(z: String) -> int:
+	for q in mundo.progreso_zonas(): if q.id == z: return q.pct
+	return 0
+func _cumple(si: Array) -> bool:
+	match si[0]:
+		"monumento": return est.monumentos.has(si[1])
+		"muro": return est.muros.has(si[1])
+		"flota": return est.flota.size() >= int(si[1])
+	var tot := 0
+	for q in Datos.ZONAS: if q.id == si[0]: tot = q.basura[0] + q.basura[1] + q.basura[2] + q.montones
+	return zona_limpio.get(si[0], 0) * 100.0 >= tot * float(si[1])
+func _avisar_vuelta() -> void:
+	var v := mundo.poblar(_cumple).filter(func(x): return not est.criaturas.has(x))
+	if not v.is_empty(): son.toca("descubre", .8); hud.avisar("El agua está más limpia. Volvió: " + ", ".join(v.map(func(x): return Datos.CRIATURAS[x].nombre)), 4.5)
 
+# ---------- Acciones ----------
+func _acc(x: String, f: Callable) -> void: accion = x; accion_f = f
 func _acciones() -> void:
-	accion = ""; rescate_cerca = null
-	var d_res := 6.8
+	accion = ""; accion_f = Callable(); var pa := paso()
+	for k in mundo.gente:
+		if not mundo.gente[k].n.visible or mundo.pos_gente(k).distance_to(pos) > (2.8 if k == "lia" else 4.2) or not estado_mov in ["tierra", "barco"]: continue
+		var nom: String = Datos.GENTE[k].nombre.get_slice(" ", 0)
+		if pa.get("t") == "habla" and pa.quien == k: _acc("Hablar con " + nom, func(): est.hablado.append(pa.id); _historia()); return
+		for z in Datos.TIENDAS:
+			if Datos.TIENDAS[z].quien == k: _acc(Datos.TIENDAS[z].nombre, func(): tienda = z; abrir("Tienda")); return
+		_acc("Saludar a " + nom, func(): charla([[k, _saludo(k)]])); return
 	for r in mundo.rescates:
-		if r.get("libre", false): continue
-		var d := _rescate_pos(r).distance_to(pos)
-		if d < d_res: d_res = d; rescate_cerca = r
-	if rescate_cerca != null:
-		var rd := _rescate_datos(rescate_cerca)
-		var req: String = rd.get("herramienta", "")
-		if req == "" or est.herramientas.has(req): accion = "Liberar " + rd.nombre
-		else: accion = "Falta: " + Datos.HERRAMIENTAS[req].nombre
-		return
-	if pos.distance_to(mundo.mural_pos) < 5.5: accion = "Volver a jugar" if est.mural else "Entrar al mural"
-	elif pos.distance_to(mundo.pato_pos) < 5.5: accion = "Saludar"
-	elif estado_mov == "superficie" and Vector2(pos.x, pos.z).length() < 7.2: accion = "Subir al barco"
-	elif en_barco(): accion = "Mejorar equipo"
-	elif en_muelle(): accion = "Tienda del muelle"
-
+		if not r.libre and _rescate_pos(r).distance_to(pos) < 5.4: _acc("Liberar a " + r.datos.nombre.get_slice(",", 0) if not _falta(r.datos.herramienta) else "Falta: " + Datos.HERRAMIENTAS[r.datos.herramienta].nombre, _liberar_rescate.bind(r)); return
+	for m in mundo.muros:
+		if m.vivo and m.p.distance_to(pos) < m.r + 2.4: _acc("Romper la barrera" if not _falta(m.d.herramienta) else "Falta: " + Datos.HERRAMIENTAS[m.d.herramienta].nombre, _romper.bind(m)); return
+	for m in mundo.monumentos:
+		if m.p.distance_to(pos) < (8.0 if m.id == "ballena" else 6.0): _acc(["Limpiar guardián" if not _falta("cepillo") else "Falta: Cepillo de coral", "Entrar al recuerdo", "Volver a jugar"][m.estado], _guardian.bind(m)); return
+	for q in mundo.flota:
+		if q.fuera: continue
+		for k in q.pts:
+			if not q.pts[k].hecho and q.pts[k].p.distance_to(pos) < 3.8: _acc(Datos.SABOTAJES[k].nombre, _sabotear.bind(q, k)); return
+	for m in mundo.montones:
+		if m.vivo and m.p.distance_to(pos) < 2.6 + m.esc: _acc("Aspirar montón" if est.herramientas.has("aspiradora") else "Remover montón", _remover.bind(m)); return
+	for m in mundo.mensajes:
+		if m.n.visible and m.p.distance_to(pos) < 3.4: _acc("Leer mensaje", _leer.bind(m)); return
+	if not est.bitacora and mundo.bitacora.p.distance_to(pos) < 5.0: _acc("Tomar la bitácora", _tomar_bitacora)
+	elif pos.distance_to(mundo.pato_pos) < 5.5: _acc("Saludar", _saludar)
+	elif pos.distance_to(mundo.arcade_pos) < 4.0: _acc("Echar una moneda", _maquinita)
+	elif estado_mov == "superficie" and Vector2(pos.x, pos.z).length() < 7.2: _acc("Subir al barco", subir_al_barco)
+func _saludo(k: String) -> String:
+	if k == "lia": return "Anoté %d especies de vuelta. Voy a necesitar otro cuaderno." % est.criaturas.size() if est.flota.size() >= 3 else "Tres reflectores, tres barcos. Espera a que la luz pase y entonces acércate."
+	return "Hoy saqué once redes. Mañana saco otras once." if not est.final else "¿La oyes? Tomás decía que cantaba para que nadie se perdiera."
+func _leer(m: Dictionary) -> void:
+	est.mensajes.append(m.i); m.n.visible = false; est.monedas += 15; son.toca("descubre"); hud.avisar("%s  (%d de %d)" % [Datos.MENSAJES[m.i].txt, est.mensajes.size(), Datos.MENSAJES.size()], 9); _verificar_retos(); guardar()
+func _tomar_bitacora() -> void:
+	var i := idx("bitacora")
+	if est.paso < i: hud.avisar("Hay algo aquí, tapado por la basura. Limpia el naufragio primero." if est.paso > idx("pinzas") else "Un barco hundido. Alguien de la isla sabrá su historia.", 4); return
+	usar("", mundo.bitacora.p, 1.4, func(): est.bitacora = true; mundo.bitacora.n.visible = false; guardar(); _historia())
 func _saludar() -> void:
 	son.toca("cuac"); hud.avisar("Su Majestad el Pato. Cayó de un barco de juguetes y fundó su reino." + ("" if est.pato else " +40 monedas"), 5)
-	if not est.pato: est.pato = true; est.monedas += 40; guardar()
+	if not est.pato: est.pato = true; est.monedas += 40; _verificar_retos(); guardar()
+func _maquinita() -> void:
+	if est.monedas < 1: son.toca("lleno"); hud.avisar("Pide una moneda, y no traes ninguna", 3); return
+	est.monedas -= 1; var f := Basis(Vector3.UP, -.8).z; _entrar_reto({"p": mundo.arcade_pos, "frente": f, "d": Datos.MAQUINITA, "id": "arcade"})
 
-# ---------- Mural: de 3D a pixel art ----------
+# ---------- Pesca ilegal: cortar, abrir, trabar y que no te vean ----------
+func _sabotear(q: Dictionary, k: String) -> void:
+	if est.paso < idx("flota"): hud.avisar("Son barcos de pesca ilegal. Solo contra tres no vas a poder: busca ayuda.", 4.5); return
+	var d: Dictionary = Datos.SABOTAJES[k]
+	if _falta(d.herramienta): son.toca("lleno"); hud.avisar(_donde(d.herramienta), 4); return
+	usar(d.herramienta, q.pts[k].p, 1.9, func():
+		q.pts[k].hecho = true; q.pts[k].m.visible = false; est.sabotajes.append(q.id + ":" + k); son.toca("rescate"); _polvo(q.pts[k].p)
+		var n: int = q.pts.values().filter(func(o): return o.hecho).size()
+		if n < 3: hud.avisar("%s: %d de 3 sabotajes" % [q.d.nombre, n], 3); guardar(); return
+		mundo.echa_barco(q); est.flota.append(q.id); est.monedas += 50; son.toca("mejora"); hud.avisar("¡%s no puede pescar más! +50 monedas" % q.d.nombre, 4.5); _verificar_retos(); _avisar_vuelta(); guardar())
+func _vigilancia(dt: float) -> void:
+	if est.paso < idx("flota") or est.flota.size() >= 3: alerta = 0.0; return
+	alerta = clampf(alerta + (mundo.visto_por_flota(pos) * 1.25 if modo == "juego" else 0.0) * dt - .3 * dt, 0.0, 1.0)
+	if alerta >= 1.0:
+		alerta = 0.0; uso = {}; son.toca("lleno"); hud.avisar("¡Te vieron! La corriente de las hélices te arrastró lejos. Espera a que pase el reflector.", 5)
+		_viajar_a(Datos.de(mundo.estaciones, "boya_banco").llegada)
+
+# ---------- Historia: un solo paso a la vez, y lo que ya hiciste cuenta ----------
+func idx(id: String) -> int:
+	for i in Datos.HISTORIA.size(): if Datos.HISTORIA[i].id == id: return i
+	return -1
+func paso() -> Dictionary: return Datos.HISTORIA[est.paso] if est.paso < Datos.HISTORIA.size() else {}
+func cumplido(q: Dictionary) -> bool:
+	match q.t:
+		"basura": return est.basura.size() >= q.n
+		"descarga": return est.descargas >= q.n
+		"habla": return est.hablado.has(q.id)
+		"rescate": return est.rescates.has(q.que)
+		"monumento": return est.monumentos.has(q.que)
+		"herramienta": return est.herramientas.has(q.que)
+		"muro": return est.muros.has(q.que)
+		"flota": return est.flota.size() >= q.n
+		"zona": return zona_limpio.get(q.que, 0) >= q.n
+		"objeto": return bool(est[q.que])
+		"mejora": return est[q.que] >= q.n
+	return false
+func _historia() -> void:
+	if modo != "juego" or not uso.is_empty() or paso().is_empty() or not cumplido(paso()): return
+	var q := paso(); est.paso += 1; var cap_antes: int = q.cap; var sig := paso()
+	if q.has("da"):
+		if q.da.has("herramienta") and not est.herramientas.has(q.da.herramienta): est.herramientas.append(q.da.herramienta); en_mano = q.da.herramienta; t_mano = 3.0
+		if q.da.has("mejora"): est[q.da.mejora[0]] = maxi(est[q.da.mejora[0]], q.da.mejora[1])
+		son.toca("herramienta")
+	_gente_visible(); _verificar_retos(); guardar(); t_meta = 0.0
+	var luego := func():
+		if sig.is_empty(): _final()
+		elif sig.cap != cap_antes: _capitulo(sig.cap)
+	if q.has("dialogo"): charla(q.dialogo, luego)
+	else: luego.call()
+func _capitulo(c: int) -> void: son.toca("mejora"); hud.rotular(Datos.CAPITULOS[c], "Capítulo %d" % (c + 1), 5.0)
+func _final() -> void:
+	est.final = true; est.monedas += 200; ruta_fija = null; mundo.canto = _canto(); mundo.calcular_vida(true); mundo.poblar(_cumple); guardar()
+	await _viajar_a(Vector3(4, -12.5, 12)); escena = 11.0; son.toca("sala"); hud.rotular("El mar canta otra vez", "Fin de la historia", 9.0) # Luna y Lucero dan la vuelta a la bahía
+	for i in 8: son.nota(i, .34 * i + .3)
+	await _espera(9.5); hud.avisar(Datos.EPILOGO, 11)
+func _gente_visible() -> void:
+	mundo.gente.lia.n.visible = est.paso >= idx("lia1"); mundo.gente.barrales.n.visible = est.paso >= idx("barrales1"); mundo.bitacora.n.visible = not est.bitacora and est.paso >= idx("bitacora")
+
+func charla(l: Array, al_final := Callable()) -> void:
+	_soltar(); lineas = l; i_linea = -1; fin_charla = al_final; modo = "charla"; ficha.visible = false; accion = ""; cam_p = camara.position; hud.t_aviso = 0
+	cuadro = PanelContainer.new(); cuadro.add_theme_stylebox_override("panel", _estilo(Hud.ESPUMA, 26, 20)); cuadro.mouse_filter = Control.MOUSE_FILTER_IGNORE; capa.add_child(cuadro); capa.move_child(cuadro, velo.get_index())
+	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 22); h.mouse_filter = Control.MOUSE_FILTER_IGNORE; cuadro.add_child(h); h.add_child(_foto("", 176, 148))
+	var v := VBoxContainer.new(); v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.mouse_filter = Control.MOUSE_FILTER_IGNORE; h.add_child(v)
+	v.add_child(_label("", 28, Hud.TINTA, true)); var x := _label("", 25); x.custom_minimum_size.y = 104; x.size_flags_vertical = Control.SIZE_EXPAND_FILL; v.add_child(x)
+	var w := minf(1000, hud.size.x - 60); cuadro.custom_minimum_size = Vector2(w, 188); cuadro.position = Vector2((hud.size.x - w) * .5, hud.size.y - 212); _sig_linea()
+func _sig_linea() -> void:
+	var x: Label = cuadro.get_child(0).get_child(1).get_child(1)
+	if i_linea >= 0 and x.visible_ratio < 1.0: x.visible_ratio = 1.0; return # primer toque: completa el texto
+	i_linea += 1
+	if i_linea >= lineas.size():
+		cuadro.queue_free(); cuadro = null; modo = "juego"; mundo.habla(""); lineas = []
+		if fin_charla.is_valid(): var f := fin_charla; fin_charla = Callable(); f.call()
+		return
+	var g: Dictionary = Datos.GENTE[lineas[i_linea][0]]; var h := cuadro.get_child(0); var n: Label = h.get_child(1).get_child(0)
+	n.text = g.nombre; n.add_theme_color_override("font_color", Color(g.color)); x.text = lineas[i_linea][1]; x.visible_ratio = 0.0; t_linea = 0.0; h.get_child(0).visible = g.foto != ""
+	if g.foto != "": h.get_child(0).get_child(0).texture = load("res://texturas/foto_%s.png" % g.foto)
+	mundo.habla(lineas[i_linea][0]); son.toca("paso")
+func _charlando(dt: float) -> void:
+	t_linea += dt; var x: Label = cuadro.get_child(0).get_child(1).get_child(1); x.visible_ratio = minf(1.0, maxf(x.visible_ratio, t_linea * 46.0 / maxf(1.0, x.text.length())))
+
+# ---------- Guardianes: tallar la mugre y entrar a su recuerdo en pixel art ----------
+func _guardian(m: Dictionary) -> void:
+	if m.estado > 0: _entrar_reto(m); return
+	if _falta("cepillo"): son.toca("lleno"); hud.avisar("Está cubierto de mugre. Inés, en Isla Coralina, tiene con qué limpiarlo.", 4.5); return
+	mundo.pinta_guardian(m, 0); var t := create_tween().set_parallel(true)
+	t.tween_method(func(v): m.mat.set_shader_parameter("mugre", v); m.ped.material_override.set_shader_parameter("mugre", v), 1.0, 0.0, 3.0)
+	for i in m.costra.size(): t.tween_callback(func(): m.costra[i].visible = false; _polvo(m.costra[i].global_position, 12)).set_delay(.35 + i * .36)
+	usar("cepillo", m.p, 3.1, func():
+		mundo.pinta_guardian(m, 1); est.tallados.append(m.id); est.monedas += 15; son.toca("sala"); guardar(); _entrar_reto(m))
 func _espera(s: float): return get_tree().create_timer(s).timeout
 func _pix(a: float) -> void: pixel.visible = a > 0; pixel.material.set_shader_parameter("alto", a)
-func _entrar_mural() -> void:
+func _entrar_reto(m: Dictionary) -> void:
 	if modo != "juego": return
-	modo = "paso"; entra = true; _soltar(); accion = ""; hud.t_aviso = 0; ficha.visible = false; son.toca("pixel"); await _espera(.25)
+	lugar = m; modo = "paso"; entra = true; _soltar(); accion = ""; hud.t_aviso = 0; ficha.visible = false; son.toca("pixel"); await _espera(.25)
 	for a in [240, 150, 96, 60, 38, 24]: _pix(a); await _espera(.13)
 	await create_tween().tween_property(velo, "color:a", 1.0, .18).finished
-	puzzle.visible = true; puzzle.abrir(); modo = "puzzle"; ult = Vector2i.ZERO; son.pixel(true); create_tween().tween_property(velo, "color:a", 0.0, .25)
-func _salir_mural(ok: bool) -> void:
+	puzzle.visible = true; puzzle.abrir(m.d); modo = "puzzle"; ult = Vector2i.ZERO; son.pixel(true); create_tween().tween_property(velo, "color:a", 0.0, .25)
+func _salir_reto(ok: bool) -> void:
 	if modo != "puzzle": return
 	modo = "paso"; _soltar(); await create_tween().tween_property(velo, "color:a", 1.0, .18).finished
-	entra = false; cuerpo.scale = Vector3.ONE; pos = mundo.mural_pos + mundo.mural_frente * 1.5; vel = Vector3.ZERO; estado_mov = "agua"; _pos_ant = pos
+	entra = false; cuerpo.scale = Vector3.ONE; pos = mundo.saca_de_roca(lugar.p + lugar.frente * 5.0, .95); pos.y = maxf(pos.y, mundo.altura(pos.x, pos.z) + 1.2); vel = Vector3.ZERO; estado_mov = "agua"; _pos_ant = pos; var v: Vector3 = lugar.p - pos; giro = atan2(v.x, v.z); cam_g = giro
 	puzzle.visible = false; puzzle.activo = false; son.pixel(false); create_tween().tween_property(velo, "color:a", 0.0, .2)
 	for a in [24, 38, 60, 96, 150, 240]: _pix(a); await _espera(.1)
 	_pix(0); modo = "juego"; cam_p = camara.position
-	if ok and not est.mural: est.mural = true; est.monedas += Datos.MURAL.premio; son.toca("mejora"); hud.avisar("Los cardúmenes volvieron al arrecife. +%d monedas" % Datos.MURAL.premio, 5); guardar()
+	if ok: _ganar_reto()
+func _ganar_reto() -> void:
+	if lugar.id == "arcade":
+		if not est.arcade: est.arcade = true; est.monedas += Datos.MAQUINITA.premio; son.toca("mejora"); hud.avisar("Nuevo récord en MAREA 1987. +%d monedas" % Datos.MAQUINITA.premio, 5); _verificar_retos(); guardar()
+		return
+	if est.monumentos.has(lugar.id): return
+	est.monumentos.append(lugar.id); est.monedas += lugar.d.premio; mundo.pinta_guardian(lugar, 2); var n: int = est.monumentos.size()
+	for i in n: son.nota(i, .24 * i)
+	mundo.canto = _canto(); mundo.calcular_vida(); mundo.poblar(_cumple); _verificar_retos(); guardar()
+	charla([["guardian", lugar.d.recuerdo]], func(): hud.avisar("%s. Nota %s: %d de 7. +%d monedas" % [lugar.d.vuelve, lugar.d.nota, n, lugar.d.premio], 5.5); _historia())
+
+# ---------- Viajes ----------
+func _viajar_a(p: Vector3) -> void:
+	if modo == "panel": cerrar()
+	modo = "paso"; entra = false; lugar = {"p": pos, "frente": Vector3(-sin(cam_g), 0, -cos(cam_g))}; _soltar(); son.toca("chapoteo")
+	await create_tween().tween_property(velo, "color:a", 1.0, .3).finished
+	pos = p; pos.y = maxf(pos.y, mundo.altura(p.x, p.z) + 1.0); vel = Vector3.ZERO; _pos_ant = pos; _sincronizar_estado_mov(true); cam_p = Vector3(999, 0, 0); modo = "juego"
+	create_tween().tween_property(velo, "color:a", 0.0, .35); guardar()
 
 # ---------- Objetivo, rutas y marcas ----------
 func _cerca():
 	var d := 1e9; var r = null
-	for q in mundo.basura:
-		if not (q.vivo and q.va == 0 and -q.p.y < val("traje") + 1): continue
-		var req: String = Datos.BASURA[q.tipo].get("herramienta", "")
-		if req != "" and not est.herramientas.has(req): continue
-		var e: float = q.p.distance_to(pos)
-		if e < d: d = e; r = q.p
+	for radio in [16.0, 48.0, 600.0]:
+		for q in mundo.basura_cerca(pos, radio) if radio < 100.0 else mundo.basura.filter(func(o): return o.vivo):
+			if q.va > 0 or -q.p.y > val("traje") + 1 or _falta(Datos.BASURA[q.tipo].get("herramienta", "")) or (q.cueva != "" and not est.muros.has(q.cueva)): continue
+			var e: float = q.p.distance_squared_to(pos)
+			if e < d: d = e; r = q.p
+		if r != null: return r
 	return r
-
 func _rescate_mas_cercano():
 	var d := 1e9; var res = null
 	for r in mundo.rescates:
-		if r.get("libre", false): continue
+		if r.libre or r.id == "rescate_lucero" and est.muros.size() < 3: continue
 		var e := _rescate_pos(r).distance_to(pos)
 		if e < d: d = e; res = r
 	return res
-
+func _tienda_p(k: String) -> Vector3: return mundo.pos_gente(Datos.TIENDAS[k].quien) + Vector3(0, 1, 0)
+func _donde_paso(q: Dictionary): # hacia dónde apunta la marca del objetivo actual
+	match q.t:
+		"basura": return cerca_p
+		"descarga": return Vector3(0, -5, 0) if est.carga > 0 else cerca_p
+		"habla": return mundo.pos_gente(q.quien) + Vector3(0, 1.2, 0)
+		"rescate": for r in mundo.rescates: if r.id == q.que: return _rescate_pos(r)
+		"monumento": return Datos.de(mundo.monumentos, q.que).p
+		"herramienta": var h: Dictionary = Datos.HERRAMIENTAS[q.que]; return _tienda_p(h.donde) if est.monedas >= h.costo else (_estacion_cercana() if est.monedas + est.valor >= h.costo else cerca_p)
+		"mejora": var c: int = Datos.MEJORAS[q.que].costos[mini(est[q.que], 2)]; return _tienda_p(Datos.MEJORAS[q.que].donde) if est.monedas >= c else (_estacion_cercana() if est.monedas + est.valor >= c else cerca_p)
+		"muro": return Datos.de(mundo.muros, q.que).p
+		"objeto": return mundo.bitacora.p
+		"flota":
+			var m = null; var d := 1e9
+			for b in mundo.flota: if not b.fuera: for k in b.pts.values(): if not k.hecho and k.p.distance_to(pos) < d: d = k.p.distance_to(pos); m = k.p
+			return m
+		"zona":
+			var m = null; var d := 1e9
+			for b in mundo.basura + mundo.montones: if b.vivo and b.zona == q.que and b.p.distance_to(pos) < d and -b.p.y < val("traje") + 1 and (b.get("cueva", "") == "" or est.muros.has(b.cueva)) and not (b.has("tipo") and _falta(Datos.BASURA[b.tipo].get("herramienta", ""))): d = b.p.distance_to(pos); m = b.p
+			return m
+	return null
+func _estacion_cercana() -> Vector3:
+	var m := Vector3(0, -5, 0); var d := pos.distance_to(m)
+	for q in mundo.estaciones: if (not q.id.begins_with("boya") or est.boyas.has(q.id)) and q.p.distance_to(pos) < d: d = q.p.distance_to(pos); m = q.p
+	return m
+func _txt_paso(q: Dictionary) -> String:
+	match q.t:
+		"basura": return "%s: %d/%d" % [q.txt, mini(est.basura.size(), q.n), q.n]
+		"zona": return "%s: %d/%d" % [q.txt, zona_limpio.get(q.que, 0), q.n]
+		"flota": return "%s: %d/%d" % [q.txt, est.flota.size(), q.n]
+		"herramienta": var c: int = Datos.HERRAMIENTAS[q.que].costo; return q.txt if est.monedas >= c else "%s. Llevas %d de %d monedas" % [q.txt, est.monedas + est.valor, c]
+		"mejora": var c: int = Datos.MEJORAS[q.que].costos[mini(est[q.que], 2)]; return q.txt if est.monedas >= c else "%s. Llevas %d de %d monedas" % [q.txt, est.monedas + est.valor, c]
+	return q.txt
 func _objetivo(dt: float) -> void:
-	t_meta -= dt; var barco := Vector3(0, -5, 0)
-	var destino_desc := mundo.isla_muelle_pos if (mundo.isla_muelle_pos != Vector3.ZERO and pos.distance_to(mundo.isla_muelle_pos) < pos.distance_to(barco)) else barco
-	if ruta_fija != null and ruta_fija.p.distance_to(pos) < 6.5:
-		hud.avisar("Llegaste a: %s" % ruta_fija.nombre, 2.4)
-		ruta_fija = null
+	t_meta -= dt
+	if ruta_fija != null and ruta_fija.p.distance_to(pos) < 6.5: hud.avisar("Llegaste a: %s" % ruta_fija.nombre, 2.4); ruta_fija = null
 	if t_meta < 0:
-		t_meta = .3; cerca_p = _cerca(); meta_p = cerca_p; var c: Array = Datos.MEJORAS.traje.costos
-		if ruta_fija != null:
-			meta_txt = "Rumbo a: %s" % ruta_fija.nombre; meta_p = ruta_fija.p
-		elif est.basura.is_empty(): meta_txt = "Acércate a la basura para recogerla"
-		elif est.carga >= val("bolsa") - 1: meta_txt = "Bolsa llena: llévala al barco o muelle"; meta_p = destino_desc
-		elif est.rescates.is_empty() and not mundo.rescates.is_empty():
-			var r0 = _rescate_mas_cercano()
-			meta_txt = "¡SOS! Un animal atrapado necesita ayuda"
-			meta_p = _rescate_pos(r0) if r0 else cerca_p
-		elif est.traje == 0 and est.monedas >= c[0]: meta_txt = "Ya te alcanza para el traje. Ve al barco"; meta_p = destino_desc
-		elif est.traje == 0 and est.monedas + est.valor >= c[0]: meta_txt = "Descarga y compra el traje"; meta_p = destino_desc
-		elif not est.mural: meta_txt = "Encuentra el mural del coral"; meta_p = mundo.mural_pos
-		elif est.traje == 0: meta_txt = "Junta %d monedas para el traje" % c[0]
-		elif not est.salio_mar: meta_txt = "Sube a la superficie y visita la Isla Coralina"; meta_p = Vector3(Datos.ISLA.x, 1.5, Datos.ISLA.y)
-		elif not mundo.basura.any(func(q): return q.get("hoya", false) and not q.vivo): meta_txt = "Baja a la hoya azul"; meta_p = Vector3(Datos.HOYA.x, -32, Datos.HOYA.y)
-		elif meta_p: meta_txt = "Termina de limpiar: faltan %d" % (mundo.basura.size() - est.basura.size())
-		else: meta_txt = "Arrecife limpio. ¡Gracias!" if est.carga == 0 else "Lleva la última carga al barco"; meta_p = null if est.carga == 0 else destino_desc
-	hud.marcas = []; var es_barco: bool = meta_p == barco
-	var es_rescate_meta: bool = (ruta_fija != null and ruta_fija.get("tipo", "") == "rescate") or (ruta_fija == null and meta_txt.begins_with("¡SOS!"))
-	if meta_p and meta_p.distance_to(pos) > 4 and not es_rescate_meta:
-		var ic := "B" if es_barco else ("★" if ruta_fija != null else "!")
-		_marca(meta_p, ic, Hud.SOL, true)
-	if not es_barco and Vector2(pos.x, pos.z).length() > 18: _marca(barco, "B", Hud.ESPUMA, true)
-	# Balizas SOS: con sonar muestra los 6; sin sonar, como máximo los 2 más cercanos (siempre el 1.º y el 2.º si < 55m).
-	var sos_lista := []
-	for r in mundo.rescates:
-		if r.get("libre", false): continue
-		var rp := _rescate_pos(r)
-		sos_lista.append([rp.distance_to(pos), rp])
-	sos_lista.sort_custom(func(a, b): return a[0] < b[0])
-	var max_sos := sos_lista.size() if t_sonar > 0.0 else mini(2, sos_lista.size())
-	for i in max_sos:
-		if t_sonar > 0.0 or i == 0 or sos_lista[i][0] < 55.0:
-			_marca(sos_lista[i][1] + Vector3(0, .9, 0), "SOS", Hud.CORAL, true, true, false)
-	# Pings de sonar: basura cercana y fauna sin descubrir.
+		t_meta = .35; _historia()
+		if modo != "juego": return
+		cerca_p = _cerca(); var q := paso()
+		if ruta_fija != null: meta_txt = "Rumbo a: %s" % ruta_fija.nombre; meta_p = ruta_fija.p
+		elif est.carga >= val("bolsa") - 1 and q.get("t") in [null, "basura", "zona", "herramienta", "mejora", "descarga"]: meta_txt = "Bolsa llena: descárgala"; meta_p = _estacion_cercana()
+		elif not q.is_empty(): meta_txt = _txt_paso(q); meta_p = _donde_paso(q)
+		elif cerca_p != null: meta_txt = "Termina de limpiar el mar: %d %%" % int(limpio() * 100); meta_p = cerca_p
+		else: meta_txt = "Mar limpio. ¡Gracias!"; meta_p = null
+	hud.marcas = []; var barco := Vector3(0, -5, 0); var es_barco: bool = meta_p != null and meta_p == barco
+	if meta_p != null and meta_p.distance_to(pos) > 4: _marca(meta_p, "B" if es_barco else "★" if ruta_fija != null else "!", Hud.SOL, true)
+	var est_p := _estacion_cercana()
+	if est.carga > val("bolsa") * .6 and est_p != meta_p: _marca(est_p, "B", Hud.ESPUMA, true)
+	var sos := []
+	for r in mundo.rescates: if not r.libre and (t_sonar > 0.0 or _rescate_pos(r).distance_to(pos) < 60.0): sos.append([_rescate_pos(r).distance_to(pos), _rescate_pos(r)])
+	sos.sort_custom(func(a, b): return a[0] < b[0])
+	for i in mini(sos.size(), 4 if t_sonar > 0.0 else 2): if meta_p == null or sos[i][1].distance_to(meta_p) > 2.0: _marca(sos[i][1] + Vector3(0, .9, 0), "SOS", Hud.CORAL, true, true)
+	if est.paso == idx("flota"):
+		for b in mundo.flota: if not b.fuera: for k in b.pts.values(): if not k.hecho and k.p.distance_to(pos) < 45.0 and k.p != meta_p: _marca(k.p, "X", Hud.CORAL, true)
 	if t_sonar > 0.0:
-		var b_pings := []
-		for q in mundo.basura:
-			if q.vivo and q.va == 0:
-				var db: float = q.p.distance_to(pos)
-				if db < 48.0 and db > 4.0: b_pings.append([db, q.p])
-		b_pings.sort_custom(func(a, b): return a[0] < b[0])
-		for i in mini(4, b_pings.size()): _marca(b_pings[i][1], "•", Color("#49f2ff"), true, false, true)
-		var c_vistos := 0
-		for q in mundo.criaturas:
-			if c_vistos >= 3: break
-			if not est.criaturas.has(q.id):
-				var cp := mundo.pos_criatura(q)
-				if cp.distance_to(pos) < 62.0: _marca(cp, "?", Color("#49f2ff"), true, false, true); c_vistos += 1
-	else:
-		var m = null; var d := 32.0
-		for q in mundo.criaturas:
-			if not est.criaturas.has(q.id):
-				var e := mundo.pos_criatura(q).distance_to(pos)
-				if e < d: d = e; m = mundo.pos_criatura(q)
-		if m: _marca(m, "?", Hud.CORAL, false)
+		var pings := mundo.basura_cerca(pos, 48.0).filter(func(q): return q.va == 0 and q.p.distance_to(pos) > 4.0); pings.sort_custom(func(a, b): return a.p.distance_squared_to(pos) < b.p.distance_squared_to(pos))
+		for i in mini(4, pings.size()): _marca(pings[i].p, "•", Hud.CIAN, true, false, true)
+	var vistos := 0; var alcance := 62.0 if t_sonar > 0.0 else 30.0
+	for q in mundo.criaturas:
+		if vistos >= (3 if t_sonar > 0.0 else 1): break
+		if q.aqui and not est.criaturas.has(q.id) and mundo.pos_criatura(q).distance_to(pos) < alcance: _marca(mundo.pos_criatura(q), "?", Hud.CIAN if t_sonar > 0.0 else Hud.CORAL, false, false, t_sonar > 0.0); vistos += 1
 
 func _ajustar_zona_marca(s: Vector2, z: Vector2) -> Vector2:
 	s = s.clamp(Vector2(60, 140), z - Vector2(170, 90))
 	if s.x > z.x - 232.0 and s.y < 294.0:
 		if (s.x - (z.x - 232.0)) <= (294.0 - s.y): s.x = z.x - 232.0
 		else: s.y = 294.0
+	if s.x < hud.m.position.x + 575.0: s.y = maxf(s.y, hud.m.position.y + 165.0) # debajo de los dos renglones del objetivo
 	if s.x < 245.0 and s.y > z.y - 255.0: s.y = z.y - 255.0
 	if accion != "" and s.x > z.x - 560.0 and s.y > z.y - 195.0: s.y = z.y - 195.0
 	return s
@@ -840,20 +1087,23 @@ func _barra(val_n: float, max_n: float, col: Color, alto := 14) -> ProgressBar:
 	pb.add_theme_stylebox_override("fill", _estilo(col, int(alto * .5), 0))
 	return pb
 
-func _portada(capa: CanvasLayer) -> void:
+func _portada() -> void:
 	portada = Control.new(); portada.set_anchors_preset(Control.PRESET_FULL_RECT); portada.mouse_filter = Control.MOUSE_FILTER_IGNORE; capa.add_child(portada)
 	var v := VBoxContainer.new(); v.position = Vector2(84, 84); v.custom_minimum_size = Vector2(620, 0); v.add_theme_constant_override("separation", 14); portada.add_child(v)
 	var l := _label("Marea\nLimpia", 124, Hud.ESPUMA, true); l.add_theme_constant_override("line_spacing", -34); l.add_theme_color_override("font_shadow_color", Color(Hud.TINTA, .4)); l.add_theme_constant_override("shadow_offset_y", 7); l.add_theme_constant_override("shadow_offset_x", 0); v.add_child(l)
-	var s := _label("Limpia el arrecife, rescata su fauna\ny explora desde la isla hasta el abismo.", 28, Hud.ESPUMA); s.add_theme_constant_override("outline_size", 7); s.add_theme_color_override("font_outline_color", Color(Hud.TINTA, .45)); v.add_child(s)
+	var s := _label("El mar de Isla Coralina dejó de cantar.\nAverigua por qué.", 28, Hud.ESPUMA); s.add_theme_constant_override("outline_size", 7); s.add_theme_color_override("font_outline_color", Color(Hud.TINTA, .45)); v.add_child(s)
 	var e := Control.new(); e.custom_minimum_size.y = 16; v.add_child(e)
-	var b := _boton("Continuar" if est.basura.size() else "Al agua", Hud.CORAL, Color("#b9301f"), Color.WHITE, 42); b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN; b.custom_minimum_size = Vector2(290, 96); b.pressed.connect(empezar); v.add_child(b)
+	var b := _boton("Continuar" if est.basura.size() or est.paso else "Al agua", Hud.CORAL, Color("#b9301f"), Color.WHITE, 42); b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN; b.custom_minimum_size = Vector2(290, 96); b.pressed.connect(empezar); v.add_child(b)
 
 func empezar() -> void:
 	if modo != "titulo" or not is_processing(): return
 	portada.queue_free(); pixel.visible = false; modo = "juego"; cam_p = Vector3(999, 0, 0); hud.guia = est.basura.is_empty(); _soltar()
-	if hud.guia: hud.avisar("Pulgar izquierdo: nadar. Pulgar derecho: mirar.", 6)
+	cam_p = camara.position
+	var empieza := func(): hud.rotular(Datos.CAPITULOS[0], "Capítulo 1", 4.5); if hud.guia: hud.avisar("Pulgar izquierdo: nadar. Pulgar derecho: mirar.", 6)
+	if est.prologo: hud.rotular(Datos.CAPITULOS[paso().cap] if not paso().is_empty() else "Mar libre", "Capítulo %d" % (paso().cap + 1) if not paso().is_empty() else "Isla Coralina")
+	else: est.prologo = true; charla(Datos.PROLOGO, empieza)
 
-func _hacer_ficha(capa: CanvasLayer) -> void:
+func _hacer_ficha() -> void:
 	ficha = PanelContainer.new(); ficha.add_theme_stylebox_override("panel", _estilo(Hud.ESPUMA, 24, 16)); ficha.mouse_filter = Control.MOUSE_FILTER_IGNORE; ficha.visible = false; ficha.custom_minimum_size = Vector2(620, 0); capa.add_child(ficha)
 	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 18); h.mouse_filter = Control.MOUSE_FILTER_IGNORE; ficha.add_child(h)
 	h.add_child(_foto("", 170, 130)); var v := VBoxContainer.new(); v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.mouse_filter = Control.MOUSE_FILTER_IGNORE; h.add_child(v)
@@ -891,7 +1141,7 @@ func abrir(p: String) -> void:
 	var c := PanelContainer.new(); c.add_theme_stylebox_override("panel", _estilo(Hud.ESPUMA, 28, 22)); var z := Vector2(minf(1080, hud.size.x - 48), hud.size.y - 44); c.custom_minimum_size = z; c.position = (hud.size - z) * .5; panel.add_child(c)
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12); c.add_child(v)
 	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 8); v.add_child(h)
-	var tabs := (["Herramientas", "Mejoras"] if en_estacion() else ["Herramientas"]) + ["Retos", "Criaturas", "Mapa"]
+	var tabs := ["Tienda" if p == "Tienda" or (tienda != "" and en_tienda(tienda)) else "Equipo", "Historia", "Retos", "Criaturas", "Mapa"]
 	for k in tabs:
 		var on: bool = k == p
 		var b := _boton(k, Hud.MAR if on else Color(Hud.TINTA, .08), Color.TRANSPARENT, Color.WHITE if on else Hud.TINTA, 23)
@@ -902,43 +1152,52 @@ func abrir(p: String) -> void:
 	var q := VBoxContainer.new(); q.size_flags_horizontal = Control.SIZE_EXPAND_FILL; q.add_theme_constant_override("separation", 14); s.add_child(q)
 	call("_ver_" + p.to_lower(), q)
 
-func _ver_mejoras(q: VBoxContainer) -> void:
-	q.add_child(_label("Tienes %d monedas" % est.monedas, 24, Hud.MAR, true))
+func _tarjeta(q: Container, bien := false) -> HBoxContainer:
+	var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _estilo(Color("#daf4e7") if bien else Color("#e7f5f1"), 18, 14)); card.size_flags_horizontal = Control.SIZE_EXPAND_FILL; q.add_child(card)
+	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 16); card.add_child(h); return h
+func _dos(h: Container, a: String, b: String) -> VBoxContainer:
+	var v := VBoxContainer.new(); v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.add_theme_constant_override("separation", 3); h.add_child(v); v.add_child(_label(a, 26, Hud.TINTA, true)); v.add_child(_label(b, 20)); return v
+func _precio(h: Container, nom: String, x: String, listo: bool, inhabil: bool, f: Callable) -> void:
+	var b := _boton(x, Color("#2a9d6f") if listo else Hud.SOL, Color.TRANSPARENT if listo else Color("#c98a00"), Color.WHITE if listo else Hud.TINTA, 23 if listo else 27)
+	b.custom_minimum_size = Vector2(178, 66); b.disabled = listo or inhabil; b.name = nom
+	if listo: b.add_theme_color_override("font_disabled_color", Color.WHITE); b.add_theme_stylebox_override("disabled", _estilo(Color("#2a9d6f"), 16, 10))
+	b.pressed.connect(f); h.add_child(b)
+func _ver_tienda(q: VBoxContainer) -> void:
+	if tienda == "": tienda = "isla"
+	var d: Dictionary = Datos.TIENDAS[tienda]; var cab := HBoxContainer.new(); cab.add_theme_constant_override("separation", 18); q.add_child(cab); cab.add_child(_foto(Datos.GENTE[d.quien].foto, 130, 100))
+	_dos(cab, "%s  •  Tienes %d monedas" % [d.nombre, est.monedas], "«Lo que el mar trae roto, aquí sale arreglado.»" if tienda == "isla" else "«Equipo de rescate. Usado, pero nunca falló.»")
+	for k in Datos.HERRAMIENTAS:
+		var h: Dictionary = Datos.HERRAMIENTAS[k]
+		if h.donde != tienda or (k == "cepillo" and not est.herramientas.has(k)): continue
+		var tiene: bool = est.herramientas.has(k); var c := _tarjeta(q, tiene); _dos(c, h.nombre, h.txt); _precio(c, "compra_h_" + k, "Tuya ✓" if tiene else str(h.costo), tiene, est.monedas < int(h.costo), comprar_herramienta.bind(k))
 	for k in Datos.MEJORAS:
 		var m: Dictionary = Datos.MEJORAS[k]; var n: int = est[k]; var tope: bool = n >= m.costos.size()
-		var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _estilo(Color("#e7f5f1"), 18, 14)); q.add_child(card)
-		var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 18); card.add_child(h)
-		var v := VBoxContainer.new(); v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.add_theme_constant_override("separation", 2); h.add_child(v)
-		v.add_child(_label(m.nombre, 27, Hud.TINTA, true))
-		v.add_child(_label(m.txt % m.valores[n] + ("" if tope else ". Siguiente: %s" % m.valores[n + 1]), 21))
-		var b := _boton("Al máximo" if tope else "Pide traje" if falta(k) else str(m.costos[n]), Hud.SOL, Color("#c98a00"), Hud.TINTA, 27)
-		b.custom_minimum_size = Vector2(180, 70); b.disabled = tope or falta(k) or est.monedas < m.costos[n]; b.pressed.connect(comprar.bind(k)); b.name = "compra_" + k; h.add_child(b)
-
-func _ver_herramientas(q: VBoxContainer) -> void:
-	var est_ok := en_estacion()
-	var cab := HBoxContainer.new(); q.add_child(cab)
-	cab.add_child(_label("Tienes %d monedas  •  %d/%d herramientas" % [est.monedas, est.herramientas.size(), Datos.HERRAMIENTAS.size()], 23, Hud.MAR, true))
-	if not est_ok:
-		q.add_child(_label("Acércate al barco o al muelle de la Isla Coralina para comprar herramientas.", 20, Color("#b9301f"), true))
+		if m.donde != tienda: continue
+		var c := _tarjeta(q, tope); _dos(c, m.nombre, m.txt % m.valores[n] + ("" if tope else ". Siguiente: %s" % m.valores[n + 1])); _precio(c, "compra_" + k, "Al máximo" if tope else "Pide traje" if falta(k) else str(m.costos[n]), tope, falta(k) or (not tope and est.monedas < m.costos[n]), comprar.bind(k))
+func _ver_equipo(q: VBoxContainer) -> void:
+	q.add_child(_label("%d monedas. Inés vende herramientas y bolsas; Bruno, trajes, aletas, guantes y luz." % est.monedas, 22, Hud.MAR, true))
 	for k in Datos.HERRAMIENTAS:
-		var h_dat: Dictionary = Datos.HERRAMIENTAS[k]; var tiene: bool = est.herramientas.has(k)
-		var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _estilo(Color("#daf4e7") if tiene else Color("#e7f5f1"), 18, 14)); q.add_child(card)
-		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 16); card.add_child(row)
-		var col := VBoxContainer.new(); col.size_flags_horizontal = Control.SIZE_EXPAND_FILL; col.add_theme_constant_override("separation", 3); row.add_child(col)
-		col.add_child(_label(h_dat.nombre, 26, Hud.TINTA, true))
-		var extra := " (Pulsa el botón Sonar o tecla Q)" if (k == "sonar" and tiene) else ""
-		col.add_child(_label(h_dat.txt + extra, 20))
-		if tiene:
-			var eq := _boton("Equipada ✓", Color("#2a9d6f"), Color.TRANSPARENT, Color.WHITE, 22)
-			eq.custom_minimum_size = Vector2(176, 64); eq.disabled = true
-			eq.add_theme_color_override("font_disabled_color", Color.WHITE)
-			eq.add_theme_stylebox_override("disabled", _estilo(Color("#2a9d6f"), 16, 10))
-			eq.name = "compra_h_" + k; row.add_child(eq)
-		else:
-			var b := _boton(str(h_dat.costo), Hud.SOL, Color("#c98a00"), Hud.TINTA, 26)
-			b.custom_minimum_size = Vector2(176, 64)
-			b.disabled = (not est_ok) or est.monedas < int(h_dat.costo)
-			b.pressed.connect(comprar_herramienta.bind(k)); b.name = "compra_h_" + k; row.add_child(b)
+		var h: Dictionary = Datos.HERRAMIENTAS[k]; var tiene: bool = est.herramientas.has(k); var c := _tarjeta(q, tiene); _dos(c, h.nombre, h.txt)
+		var l := _label("Tuya ✓" if tiene else Datos.TIENDAS[h.donde].nombre, 20, Color("#1f7a55") if tiene else Hud.MAR, true); l.custom_minimum_size.x = 190; l.size_flags_horizontal = Control.SIZE_SHRINK_END; l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; c.add_child(l)
+	for k in Datos.MEJORAS:
+		var m: Dictionary = Datos.MEJORAS[k]; var c := _tarjeta(q, est[k] >= m.costos.size()); _dos(c, m.nombre, m.txt % m.valores[est[k]])
+		var l := _label("Nivel %d de %d" % [est[k] + 1, m.valores.size()], 20, Hud.MAR, true); l.custom_minimum_size.x = 190; l.size_flags_horizontal = Control.SIZE_SHRINK_END; l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; c.add_child(l)
+func _ver_historia(q: VBoxContainer) -> void:
+	var cap: int = paso().cap if not paso().is_empty() else Datos.CAPITULOS.size()
+	q.add_child(_label("Notas de la canción: %d de 7" % est.monumentos.size(), 23, Hud.MAR, true))
+	for i in Datos.CAPITULOS.size():
+		var c := _tarjeta(q, i < cap)
+		if i > cap: _dos(c, "Capítulo %d" % (i + 1), "Aún no lo sabes."); continue
+		var v := _dos(c, "Capítulo %d. %s" % [i + 1, Datos.CAPITULOS[i]], "Terminado" if i < cap else "")
+		if i == cap:
+			v.get_child(1).queue_free()
+			for k in Datos.HISTORIA.size():
+				var p: Dictionary = Datos.HISTORIA[k]
+				if p.cap == i and k <= est.paso: v.add_child(_label(("✓  " if k < est.paso else "→  ") + p.txt, 20, Color("#1f7a55") if k < est.paso else Hud.TINTA, k == est.paso))
+	for m in Datos.MONUMENTOS: if est.monumentos.has(m.id): var c := _tarjeta(q, true); _dos(c, "%s, nota %s" % [m.nombre, m.nota], m.recuerdo)
+	if not est.mensajes.is_empty():
+		q.add_child(_label("Mensajes en botella: %d de %d" % [est.mensajes.size(), Datos.MENSAJES.size()], 23, Hud.MAR, true))
+		for i in est.mensajes: q.add_child(_label(Datos.MENSAJES[i].txt, 19))
 
 func _ver_retos(q: VBoxContainer) -> void:
 	q.add_child(_label("Retos completados: %d / %d  •  Rescates: %d / %d" % [est.retos.size(), Datos.RETOS.size(), est.rescates.size(), Datos.RESCATES.size()], 23, Hud.MAR, true))
@@ -963,6 +1222,13 @@ func _nombre_zona(zid: String) -> String:
 		if z.id == zid: return z.nombre
 	return "Arrecife"
 
+func _pista(d: Dictionary) -> String:
+	if not d.has("si") or _cumple(d.si): return "Ya está ahí: acércate para descubrirla."
+	match d.si[0]:
+		"monumento": return "Volverá cuando despiertes a cierto guardián."
+		"muro": return "Está encerrada tras una barrera de basura."
+		"flota": return "No volverá mientras siga la flota."
+	return "Volverá cuando limpies el %d %% de la zona." % d.si[1]
 func _ver_criaturas(q: VBoxContainer) -> void:
 	q.add_child(_label("Descubiertas: %d / %d especies" % [est.criaturas.size(), Datos.CRIATURAS.size()], 23, Hud.MAR, true))
 	var grid := GridContainer.new(); grid.columns = 3; grid.add_theme_constant_override("h_separation", 14); grid.add_theme_constant_override("v_separation", 14)
@@ -977,8 +1243,8 @@ func _ver_criaturas(q: VBoxContainer) -> void:
 		var zona_txt := _nombre_zona(d.get("zona", ""))
 		if si: v.add_child(_label(d.dato, 17))
 		else:
-			v.add_child(_label("Zona: %s. Acércate para descubrirla." % zona_txt, 17, Color(Hud.TINTA, .72)))
-			f.get_child(0).modulate = Color(0, .1, .15, .28)
+			v.add_child(_label("%s. %s" % [zona_txt, _pista(d)], 17, Color(Hud.TINTA, .8)))
+			f.get_child(0).self_modulate = Color(0, .1, .15, .28)
 	var pato_card := PanelContainer.new(); pato_card.add_theme_stylebox_override("panel", _estilo(Color("#fff3d1") if est.pato else Color("#e5efed"), 16, 12)); q.add_child(pato_card)
 	pato_card.add_child(_label("Rareza: Su Majestad el Pato, con corona y todo." if est.pato else "Rareza: dicen que alguien muy amarillo vive al borde del arrecife.", 20, Hud.TINTA, est.pato))
 
@@ -1017,7 +1283,7 @@ func _mapa_linea(im: Image, a: Vector2i, b: Vector2i, col: Color) -> void:
 func _mapa_flecha_jugador(im: Image, c: Vector2i, ang: float) -> void:
 	var f := Vector2(-sin(ang), -cos(ang)).normalized()
 	var s := Vector2(-f.y, f.x)
-	var p0 := Vector2(c) + f * 7.5
+	var p0 := Vector2(c) + f * 8.0
 	var p1 := Vector2(c) - f * 4.5 + s * 5.0
 	var p2 := Vector2(c) - f * 4.5 - s * 5.0
 	var lo := Vector2i(int(minf(p0.x, minf(p1.x, p2.x))) - 1, int(minf(p0.y, minf(p1.y, p2.y))) - 1)
@@ -1037,7 +1303,7 @@ func _asegurar_cache_mapa() -> void:
 	for y in MAPA_N:
 		for x in MAPA_N:
 			var p := Vector2(1.0 - (x + .5) / MAPA_N * 2.0, 1.0 - (y + .5) / MAPA_N * 2.0) * MAPA_R
-			_mapa_h[y * MAPA_N + x] = mundo.altura(p.x, p.y) if p.length() <= 126.0 else -999.0
+			_mapa_h[y * MAPA_N + x] = mundo.altura(p.x, p.y) if p.length() <= 257.0 else -999.0
 
 func _fijar_ruta(p: Vector3, nombre: String, tipo: String) -> void:
 	ruta_fija = {"p": p, "nombre": nombre, "tipo": tipo}
@@ -1063,75 +1329,51 @@ func _ver_mapa(q: VBoxContainer) -> void:
 				if absf(fmod(a, 8.0)) < .32: c = c.darkened(.1)
 				var w := Vector2i(((p / Datos.LADO + Vector2.ONE * .5) * Mundo.MAPA).clampf(0, Mundo.MAPA - 1))
 				var g := c.get_luminance() * .72
-				c = Color(g, g, g * .95).lerp(c, mundo.vida[w.y * Mundo.MAPA + w.x])
+				c = Color(g * 1.02, g, g * .62).lerp(c, .3 + .7 * mundo.vida[w.y * Mundo.MAPA + w.x])
 			im.set_pixel(x, y, c)
-	# Aro de la Hoya Azul
-	_mapa_anillo(im, _mapa_px(Datos.HOYA), 16, Color("#56b8ff", .75))
 	# Focos de basura restante (más brillantes y exactos con Sonar)
 	var col_bas := Color("#66f6ff") if tiene_sonar else Color("#ffae33", .9)
 	for bq in mundo.basura:
 		if not bq.vivo: continue
 		var bp := _mapa_px(Vector2(bq.p.x, bq.p.z))
-		if tiene_sonar: _mapa_disco(im, bp, 1, col_bas)
-		else: _mapa_mezcla(im, bp.x, bp.y, col_bas)
+		_mapa_mezcla(im, bp.x, bp.y, col_bas)
 	# Línea de ruta activa
 	var px_jug := _mapa_px(Vector2(pos.x, pos.z))
 	if ruta_fija != null:
 		var px_r := _mapa_px(Vector2(ruta_fija.p.x, ruta_fija.p.z))
 		_mapa_linea(im, px_jug, px_r, Color("#ffe159"))
 		_mapa_anillo(im, px_r, 6, Color("#ffe159"))
-	# Hitos principales: barco, muelle de la isla, mural, pato
-	_mapa_disco(im, _mapa_px(Vector2.ZERO), 4, Color.WHITE, Hud.TINTA)
-	if mundo.isla_muelle_pos != Vector3.ZERO: _mapa_disco(im, _mapa_px(Vector2(mundo.isla_muelle_pos.x, mundo.isla_muelle_pos.z)), 3, Color("#d4924c"), Hud.TINTA)
-	_mapa_disco(im, _mapa_px(Datos.MURAL.pos), 3, Color("#6dffb0") if est.mural else Hud.SOL, Hud.TINTA)
-	if est.pato: _mapa_disco(im, _mapa_px(Datos.PATO), 3, Color("#ff8fe0"), Hud.TINTA)
-	# Balizas SOS de animales atrapados
-	for r in mundo.rescates:
-		if r.get("libre", false): continue
-		var rp := _mapa_pos_rescate_2d(r)
-		_mapa_anillo(im, _mapa_px(rp), 6, Hud.SOL)
-		_mapa_disco(im, _mapa_px(rp), 3, Hud.CORAL, Color.WHITE)
+	for d in Datos.ZONAS: _mapa_anillo(im, _mapa_px(d.c), int(d.r / MAPA_R * MAPA_N * .5), Color(1, 1, 1, .16))
+	_mapa_disco(im, _mapa_px(Vector2.ZERO), 3, Color.WHITE, Hud.TINTA)
+	for b in mundo.boyas: if est.boyas.has(b.id): _mapa_disco(im, _mapa_px(b.d.p), 2, Color("#ff7a62"), Color.WHITE)
+	for m in mundo.monumentos: if est.monumentos.has(m.id) or paso().get("que", "") == m.id: _mapa_disco(im, _mapa_px(m.d.p), 3, Color("#6dffb0") if est.monumentos.has(m.id) else Hud.SOL, Hud.TINTA)
+	for m in mundo.muros: if m.vivo and (paso().get("que", "") == m.id): _mapa_disco(im, _mapa_px(Vector2(m.p.x, m.p.z)), 3, Hud.SOL, Hud.TINTA)
+	if est.pato: _mapa_disco(im, _mapa_px(Datos.PATO), 2, Color("#ff8fe0"), Hud.TINTA)
+	for r in mundo.rescates: if not r.libre and (tiene_sonar or r.id == paso().get("que", "")): _mapa_disco(im, _mapa_px(Vector2(r.p.x, r.p.z)), 2, Hud.CORAL, Color.WHITE)
+	if meta_p != null and ruta_fija == null: _mapa_anillo(im, _mapa_px(Vector2(meta_p.x, meta_p.z)), 6, Color("#ffe159"))
 	# Flecha direccional del jugador
 	_mapa_flecha_jugador(im, px_jug, cam_g)
 	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 22); q.add_child(h)
 	var map_wrap := PanelContainer.new(); map_wrap.add_theme_stylebox_override("panel", _estilo(Hud.TINTA, 22, 8)); map_wrap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN; h.add_child(map_wrap)
-	var t := TextureRect.new(); t.texture = ImageTexture.create_from_image(im); t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR; t.custom_minimum_size = Vector2(440, 440); t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; map_wrap.add_child(t)
-	var v := VBoxContainer.new(); v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.add_theme_constant_override("separation", 10); h.add_child(v)
-	v.add_child(_label("Arrecife %d %% limpio" % int(limpio() * 100), 28, Hud.TINTA, true))
-	v.add_child(_label("Rescates: %d/%d  •  Fauna: %d/%d  •  Herramientas: %d/%d" % [est.rescates.size(), Datos.RESCATES.size(), est.criaturas.size(), Datos.CRIATURAS.size(), est.herramientas.size(), Datos.HERRAMIENTAS.size()], 18, Hud.MAR, true))
-	# Progreso por zonas
-	if mundo.has_method("progreso_zonas"):
-		var zbox := PanelContainer.new(); zbox.add_theme_stylebox_override("panel", _estilo(Color("#e6f4f0"), 14, 10)); v.add_child(zbox)
-		var zv := VBoxContainer.new(); zv.add_theme_constant_override("separation", 5); zbox.add_child(zv)
-		for zinfo in mundo.progreso_zonas():
-			var zr := HBoxContainer.new(); zr.add_theme_constant_override("separation", 8); zv.add_child(zr)
-			var zn := _label(zinfo.nombre, 16, Hud.TINTA, true); zn.custom_minimum_size.x = 148; zn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN; zr.add_child(zn)
-			var pct := int(zinfo.pct)
-			zr.add_child(_barra(pct, 100.0, Color("#2a9d6f") if pct >= 100 else Hud.MAR, 10))
-			var zp := _label("%d%%" % pct, 15, Hud.TINTA, true); zp.custom_minimum_size.x = 46; zp.size_flags_horizontal = Control.SIZE_SHRINK_END; zp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; zr.add_child(zp)
-	# Botones de ruta interactivos
-	var rg := GridContainer.new(); rg.columns = 2; rg.add_theme_constant_override("h_separation", 8); rg.add_theme_constant_override("v_separation", 8); v.add_child(rg)
-	var r_sig = _rescate_mas_cercano()
-	var b_res := _boton("Seguir rescate", Hud.CORAL, Color("#b9301f"), Color.WHITE, 18); b_res.disabled = r_sig == null; b_res.custom_minimum_size.y = 44
-	if r_sig != null: b_res.pressed.connect(_fijar_ruta.bind(_rescate_pos(r_sig), _rescate_datos(r_sig).nombre, "rescate"))
-	rg.add_child(b_res)
-	var p_isla := mundo.isla_muelle_pos if mundo.isla_muelle_pos != Vector3.ZERO else Vector3(Datos.ISLA.x, 1.5, Datos.ISLA.y)
-	var b_isla := _boton("Ir a la Isla", Color("#3ea86b"), Color("#29784a"), Color.WHITE, 18); b_isla.custom_minimum_size.y = 44; b_isla.pressed.connect(_fijar_ruta.bind(p_isla, "Isla Coralina", "isla")); rg.add_child(b_isla)
-	var b_barco := _boton("Ir al Barco", Hud.MAR, Color("#0b5e6d"), Color.WHITE, 18); b_barco.custom_minimum_size.y = 44; b_barco.pressed.connect(_fijar_ruta.bind(Vector3(0, 0, 0), "Barco", "barco")); rg.add_child(b_barco)
-	var b_hoya := _boton("Ir a Hoya Azul", Color("#1e5aa8"), Color("#123972"), Color.WHITE, 18); b_hoya.custom_minimum_size.y = 44; b_hoya.pressed.connect(_fijar_ruta.bind(Vector3(Datos.HOYA.x, -30, Datos.HOYA.y), "Hoya Azul", "hoya")); rg.add_child(b_hoya)
-	var bc = _cerca()
-	var b_bas := _boton("Basura cercana", Hud.SOL, Color("#c98a00"), Hud.TINTA, 18); b_bas.disabled = bc == null; b_bas.custom_minimum_size.y = 44
-	if bc != null: b_bas.pressed.connect(_fijar_ruta.bind(bc, "Basura cercana", "basura"))
-	rg.add_child(b_bas)
-	if ruta_fija != null:
-		var b_off := _boton("Quitar ruta", Color(Hud.TINTA, .12), Color.TRANSPARENT, Hud.TINTA, 18); b_off.custom_minimum_size.y = 44
-		b_off.pressed.connect(func(): ruta_fija = null; abrir("Mapa")); rg.add_child(b_off)
-	v.add_child(_label("Flecha coral: tú • Blanco: barco • Verde: isla • Rojo/oro: SOS • %s: basura" % ("Cian (sonar)" if tiene_sonar else "Ámbar"), 16, Color(Hud.TINTA, .82)))
-	var b := _boton("Empezar de cero", Color(Hud.TINTA, .08), Color.TRANSPARENT, Hud.TINTA, 19); b.name = "borrar"; b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN; v.add_child(b)
+	var t := TextureRect.new(); t.texture = ImageTexture.create_from_image(im); t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR; t.custom_minimum_size = Vector2(500, 500); t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; map_wrap.add_child(t)
+	var v := VBoxContainer.new(); v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.add_theme_constant_override("separation", 9); h.add_child(v)
+	v.add_child(_label("Mar %d %% limpio" % int(limpio() * 100), 28, Hud.TINTA, true))
+	var aqui := estacion(); v.add_child(_label("Viajar" if not aqui.is_empty() else "Para viajar, acércate al barco, a un muelle o a una boya", 19, Hud.MAR, true))
+	var g := GridContainer.new(); g.columns = 2; g.add_theme_constant_override("h_separation", 8); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
+	for e in mundo.estaciones:
+		if (e.id.begins_with("boya") and not est.boyas.has(e.id)) or (e.id in ["isla", "faro"] and not est.salio_mar and e.id == "faro"): continue
+		var b := _boton(e.nombre, Hud.MAR, Color("#0b5e6d"), Color.WHITE, 17); b.custom_minimum_size = Vector2(0, 42); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.disabled = aqui.is_empty() or aqui.id == e.id or (e.id == "faro" and est.paso <= idx("bruno1")); b.name = "viaje_" + e.id; b.pressed.connect(func(): _viajar_a(e.llegada)); g.add_child(b)
+	v.add_child(_label("Zonas", 19, Hud.MAR, true)); var zg := GridContainer.new(); zg.columns = 2; zg.add_theme_constant_override("h_separation", 8); zg.add_theme_constant_override("v_separation", 5); v.add_child(zg)
+	for z in mundo.progreso_zonas():
+		var b := _boton("%s  %d %%" % [z.nombre, z.pct], Color("#bfe9d3") if z.pct >= 100 else Color("#dcefeb"), Color.TRANSPARENT, Hud.TINTA, 16); b.alignment = HORIZONTAL_ALIGNMENT_LEFT; b.custom_minimum_size = Vector2(0, 38); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func(): _fijar_ruta(mundo.suelo(z.c.x, z.c.y, 4.0) if z.pct >= 100 else _en_zona(z.id), z.nombre, "zona")); zg.add_child(b)
+	var fila := HBoxContainer.new(); fila.add_theme_constant_override("separation", 8); v.add_child(fila)
+	if ruta_fija != null: var b_off := _boton("Quitar ruta", Hud.SOL, Color("#c98a00"), Hud.TINTA, 18); b_off.pressed.connect(func(): ruta_fija = null; abrir("Mapa")); fila.add_child(b_off)
+	var b := _boton("Empezar de cero", Color(Hud.TINTA, .08), Color.TRANSPARENT, Hud.TINTA, 18); b.name = "borrar"; fila.add_child(b)
 	b.pressed.connect(func():
-		if b.has_meta("ya"): est = nueva(); FileAccess.open(ARCHIVO, FileAccess.WRITE).store_string(JSON.stringify(est)); get_tree().reload_current_scene()
+		if b.has_meta("ya"): est = nueva(); _escribir(); modo = "carga"; get_tree().reload_current_scene()
 		else: b.set_meta("ya", true); b.text = "Toca otra vez para borrar")
-
-func _mapa_pos_rescate_2d(r: Dictionary) -> Vector2:
-	var p := _rescate_pos(r)
-	return Vector2(p.x, p.z)
+func _en_zona(z: String) -> Vector3:
+	var d := 1e9; var m := pos
+	for q in mundo.basura: if q.vivo and q.zona == z and q.p.distance_squared_to(pos) < d: d = q.p.distance_squared_to(pos); m = q.p
+	return m
