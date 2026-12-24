@@ -21,7 +21,18 @@ const BASURA := {
 	"red": {"nombre": "Red fantasma", "valor": 16, "peso": 3, "frec": 2, "esc": 1.15, "herramienta": "cuchillo"},
 	"bateria": {"nombre": "Batería oxidada", "valor": 18, "peso": 3, "frec": 1, "esc": 1.0, "herramienta": "pinzas"},
 	"barril_oxido": {"nombre": "Barril tóxico", "valor": 24, "peso": 4, "frec": 1, "esc": 1.15, "herramienta": "pinzas"},
+	# Los 8 de la v0.4 (modelos de blender/basura_v3.py)
+	"vaso_cafe": {"nombre": "Vaso de café", "valor": 4, "peso": 1, "frec": 3, "esc": 0.9, "superficie": true},
+	"mascarilla": {"nombre": "Mascarilla", "valor": 5, "peso": 1, "frec": 3, "esc": 0.95, "flota": true},
+	"chancla": {"nombre": "Chancla perdida", "valor": 5, "peso": 1, "frec": 3, "esc": 0.95, "superficie": true},
+	"celular_roto": {"nombre": "Celular hundido", "valor": 14, "peso": 1, "frec": 2, "esc": 0.85},
+	"boya_rota": {"nombre": "Boya rota", "valor": 8, "peso": 2, "frec": 2, "esc": 0.95, "superficie": true},
+	"tubo_pvc": {"nombre": "Tubo de PVC", "valor": 9, "peso": 2, "frec": 2, "esc": 1.0},
+	"silla_playa": {"nombre": "Silla de playa", "valor": 17, "peso": 3, "frec": 1, "esc": 1.0, "herramienta": "pinzas"},
+	"ancla_oxidada": {"nombre": "Ancla oxidada", "valor": 26, "peso": 4, "frec": 1, "esc": 1.05, "herramienta": "pinzas"},
 }
+const SUPERFICIE := ["botella", "caja_unicel", "bolsa", "anillos", "botella", "vaso_cafe", "chancla", "boya_rota", "mascarilla"]
+const PLAYA := ["botella", "lata", "zapato", "anillos", "caja_unicel", "botella_vidrio", "chancla", "vaso_cafe", "mascarilla", "boya_rota", "celular_roto"]
 
 # Equipo del buzo: "donde" dice qué isla lo vende. En el barco no se vende nada.
 const MEJORAS := {
@@ -30,13 +41,14 @@ const MEJORAS := {
 	"guante": {"nombre": "Guante imán", "valores": [3.0, 4.4, 6.2, 8.2], "costos": [70, 160, 300], "txt": "Atrae basura a %s m", "donde": "faro"},
 	"bolsa": {"nombre": "Bolsa", "valores": [16, 28, 44, 64], "costos": [50, 140, 280], "txt": "Carga %s espacios", "donde": "isla"},
 }
+# modelo: herramienta 3D que el buzo lleva en la mano derecha; anim: cómo la usa (clips del buzo moderno).
 const HERRAMIENTAS := {
-	"cepillo": {"nombre": "Cepillo de coral", "costo": 0, "txt": "Talla la mugre de los guardianes de piedra. Inés lo regala.", "donde": "isla", "modelo": "cepillo", "anim": "tallar"},
-	"cuchillo": {"nombre": "Cuchillo corta-redes", "costo": 60, "txt": "Corta redes fantasma, libera animales y sabotea aparejos.", "donde": "isla", "modelo": "cuchillo", "anim": "cortar"},
-	"sonar": {"nombre": "Sonar marino", "costo": 85, "txt": "Un pulso que revela basura, animales y rescates.", "donde": "isla", "modelo": "sonar_mano", "anim": "apuntar"},
-	"pinzas": {"nombre": "Pinzas hidráulicas", "costo": 170, "txt": "Levanta barriles y baterías, y abre trampas pesadas.", "donde": "isla", "modelo": "pinzas", "anim": "jalar"},
-	"aspiradora": {"nombre": "Aspiradora marina", "costo": 240, "txt": "Limpia un montón de basura de una sola pasada.", "donde": "isla", "modelo": "aspiradora", "anim": "apuntar"},
-	"linterna": {"nombre": "Linterna abisal", "costo": 90, "txt": "Alumbra cuevas y fosas, y ayuda a ver fauna profunda.", "donde": "faro", "modelo": "linterna", "anim": "apuntar"},
+	"cepillo": {"nombre": "Cepillo de coral", "costo": 0, "txt": "Talla la mugre de los guardianes de piedra. Inés lo regala.", "donde": "isla", "modelo": "cepillo", "anim": "usar_cuchillo"},
+	"cuchillo": {"nombre": "Cuchillo corta-redes", "costo": 60, "txt": "Corta redes fantasma, libera animales y sabotea aparejos.", "donde": "isla", "modelo": "tool_cuchillo", "anim": "usar_cuchillo"},
+	"sonar": {"nombre": "Sonar marino", "costo": 85, "txt": "Un pulso que revela basura, animales, rescates y lugares escondidos.", "donde": "isla", "modelo": "tool_sonar", "anim": "usar_sonar"},
+	"pinzas": {"nombre": "Pinzas hidráulicas", "costo": 170, "txt": "Levanta barriles, anclas y baterías, y abre trampas pesadas.", "donde": "isla", "modelo": "tool_pinzas", "anim": "usar_pinzas"},
+	"aspiradora": {"nombre": "Aspiradora marina", "costo": 240, "txt": "Limpia un montón de basura de una sola pasada.", "donde": "isla", "modelo": "tool_aspiradora", "anim": "usar_aspiradora"},
+	"linterna": {"nombre": "Linterna abisal", "costo": 90, "txt": "Alumbra cuevas y fosas, y ayuda a ver fauna profunda.", "donde": "faro", "modelo": "tool_linterna", "anim": "usar_linterna"},
 }
 const TIENDAS := {"isla": {"nombre": "Taller de Inés", "quien": "ines"}, "faro": {"nombre": "Equipo de Bruno", "quien": "bruno"}}
 
@@ -170,7 +182,7 @@ const MAQUINITA := {"id": "arcade", "nombre": "MAREA 1987", "tipo": "corriente",
 
 # ---------- Historia ----------
 const GENTE := {
-	"nilo": {"nombre": "Nilo", "foto": "buzo", "color": "#d99a00"},
+	"nilo": {"nombre": "Nilo", "foto": "buzo", "color": "#1486e8"},
 	"ines": {"nombre": "Inés", "foto": "ines", "color": "#c2452f"},
 	"bruno": {"nombre": "Bruno", "foto": "bruno", "color": "#1f6fa8"},
 	"lia": {"nombre": "Lía", "foto": "lia", "color": "#1c8a63"},

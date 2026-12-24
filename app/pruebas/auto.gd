@@ -275,3 +275,49 @@ func s_perfil() -> void: # cuánto tarda cada parte del código por cuadro, en m
 			var t0 := Time.get_ticks_usec(); for i in 60: p[1].call()
 			r[p[0]] = snappedf((Time.get_ticks_usec() - t0) / 60000.0, .001)
 		print("PRUEBA perfil ", z, " ", r)
+
+# ---------- v0.4: buzo moderno, herramientas, basura nueva y zonas ocultas ----------
+func s_retratos() -> void: # retratos de Nilo para los diálogos, con el buzo moderno (fondo transparente)
+	for g in ["hombre", "mujer"]:
+		var sv := SubViewport.new(); sv.size = Vector2i(640, 480); sv.transparent_bg = true; sv.own_world_3d = true; sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(sv)
+		var b: Node3D = j.mundo.personaje("buzo_" + g); b.position = Vector3(0, 40, 0); sv.add_child(b); b.find_children("*", "AnimationPlayer", true, false)[0].play("flotar")
+		var l := DirectionalLight3D.new(); l.rotation = Vector3(-.5, .6, 0); l.light_energy = .75; sv.add_child(l)
+		var e := WorldEnvironment.new(); e.environment = Environment.new(); e.environment.background_mode = Environment.BG_CLEAR_COLOR; e.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.environment.ambient_light_color = Color("#dff6ff"); e.environment.ambient_light_energy = .45; sv.add_child(e)
+		var c := Camera3D.new(); c.fov = 30; sv.add_child(c); var cab := Vector3(0, 40 + (1.5 if g == "mujer" else 1.56), 0); c.position = cab + Vector3(.5, .1, 1.4); c.look_at(cab + Vector3(0, -.02, 0)); c.current = true
+		for i in 8: await RenderingServer.frame_post_draw
+		var im := sv.get_texture().get_image(); im.resize(320, 240, Image.INTERPOLATE_LANCZOS)
+		var ruta := ProjectSettings.globalize_path("res://texturas/foto_buzo_%s.png" % g); im.save_png(ruta); ver("retrato " + g, FileAccess.file_exists(ruta)); im.save_png(D + "/retrato_%s.png" % g); sv.queue_free()
+func _retrato_buzo(n: String, de_lado := false) -> void: # cámara cerca del buzo, sin HUD
+	j.hud.visible = false; j.set_process(false); var f := Vector3(sin(j.giro), 0, cos(j.giro)); var lado := f.cross(Vector3.UP)
+	var alto := 1.0 if j.estado_mov in ["tierra", "barco"] else .1
+	j.camara.position = j.pos + f * (1.2 if de_lado else 3.0) + lado * (-3.0 if de_lado else -1.6) + Vector3(0, alto + .35, 0); j.camara.look_at(j.pos + Vector3(0, alto, 0) + f * .2)
+	await foto(n); j.set_process(true); j.hud.visible = true
+func s_integracion() -> void:
+	var w: Mundo = j.mundo
+	# Portada: elegir buzo antes de entrar (se guarda aunque no haya partida empezada)
+	await seg(.3); var bm = j.portada.find_child("gen_mujer", true, false); ver("la portada ofrece elegir buzo", bm != null and j.portada.find_child("gen_hombre", true, false) != null)
+	bm.pressed.emit(); await seg(.5); await foto("i00_portada_mujer")
+	var d = JSON.parse_string(FileAccess.get_file_as_string(j.ARCHIVO)); ver("la elección se guarda desde la portada", d is Dictionary and d.get("genero") == "mujer", d.get("genero") if d is Dictionary else d)
+	ver("el modelo es la buzo mujer", j.genero_buzo == "mujer" and j.buzo.find_children("*", "Skeleton3D", true, false)[0].find_bone("coleta") >= 0)
+	await entrar(); j.est.monedas = 500
+	# En el juego, desde la pestaña Equipo
+	j.abrir("Equipo"); await seg(.3); await foto("i01_equipo_genero"); ver("Equipo deja elegir buzo", pulsa_ui("gen_hombre")); await seg(.3); j.cerrar()
+	ver("cambia a buzo hombre", j.genero_buzo == "hombre" and j.est.genero == "hombre" and j.buzo.find_children("*", "Skeleton3D", true, false)[0].find_bone("coleta") < 0)
+	j.guardar(); j.cargar(); ver("guardar y cargar conserva el buzo", j.est.genero == "hombre")
+	ver("la mano tiene las 6 herramientas", j.mano != null and is_instance_valid(j.mano) and j.herr.size() == 6 and j.herr.values().all(func(h): return h.get_parent() == j.mano))
+	for g in ["hombre", "mujer"]:
+		j.cambiar_genero(g); await seg(.2)
+		ir(Vector3(4, -9, 18), 2.4, -.05); j.vel = Vector3(sin(2.4), 0, cos(2.4)) * 6.0; await seg(.6); limpiar_ui(); await _retrato_buzo("i02_buzo_%s_nadando" % g)
+		ir(Vector3(4, -9, 18), 2.4, -.05); await seg(1.0); limpiar_ui(); await _retrato_buzo("i03_buzo_%s_flotando" % g, true)
+		j.subir_al_barco(); await seg(.8); limpiar_ui(); await _retrato_buzo("i04_buzo_%s_barco" % g); j.bajar_al_agua(); await seg(.3)
+		ver("burbujas salen de la boquilla (%s)" % g, j.burbujas.position.distance_to(j.cuerpo.global_transform * (j.buzo.transform * j._boca_buzo())) < .01)
+	# Cada herramienta: su clip del buzo moderno y el modelo 3D en la mano
+	j.cambiar_genero("hombre")
+	for k in Datos.HERRAMIENTAS: if not j.est.herramientas.has(k): j.est.herramientas.append(k)
+	for k in ["cuchillo", "pinzas", "aspiradora", "sonar", "linterna", "cepillo"]:
+		ir(Vector3(6, -11, 20), 2.0, -.05); limpiar_ui(); j.usar(k, j.pos + Vector3(sin(2.0), -.3, cos(2.0)) * 1.6, 1.6, func(): pass); await seg(.6)
+		ver("usa %s con su animación" % k, j.anim.current_animation == Datos.HERRAMIENTAS[k].anim, j.anim.current_animation)
+		ver("%s se ve en la mano" % k, j.herr[k].visible and j.herr[k].is_visible_in_tree() and j.herr[k].global_position.distance_to(j.mano.global_position) < .2)
+		await _retrato_buzo("i05_herramienta_" + k, true); while not j.uso.is_empty(): await get_tree().process_frame
+		await seg(.5)
+	set_meta("conserva", false)

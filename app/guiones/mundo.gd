@@ -610,10 +610,10 @@ func _basura() -> void:
 				if q.length() > Datos.LIMITE - 6.0: continue
 				if donde == "sup":
 					if ay > -1.0 or q.length() < 6.5: continue
-					tipo = ["botella", "caja_unicel", "bolsa", "anillos", "botella"][azar.randi() % 5]; p = Vector3(q.x, azar.randf_range(-.18, .04), q.y)
+					tipo = Datos.SUPERFICIE[azar.randi() % Datos.SUPERFICIE.size()]; p = Vector3(q.x, azar.randf_range(-.18, .04), q.y)
 				elif donde == "playa":
 					if ay < .22 or _choca_suelo(suelo(q.x, q.y, .6)) or Vector2(q.x - isla_muelle_pos.x, q.y - isla_muelle_pos.z).length() < 4.0 or Vector2(q.x - faro_muelle_pos.x, q.y - faro_muelle_pos.z).length() < 4.0: continue
-					tipo = ["botella", "lata", "zapato", "anillos", "caja_unicel", "botella_vidrio"][azar.randi() % 6]; p.y = ay + .24
+					tipo = Datos.PLAYA[azar.randi() % Datos.PLAYA.size()]; p.y = ay + .24
 				else:
 					if ay > -1.5: continue
 					if d.has("flota"): p.y = minf(ay + azar.randf_range(1.2, 4.6), -1.5)

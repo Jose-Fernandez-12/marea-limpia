@@ -18,7 +18,10 @@ var mats_buzo: Array = []
 var cuerpo := Node3D.new()
 var anim: AnimationPlayer
 var mano: BoneAttachment3D
-var herr := {} # modelos de las herramientas
+var herr := {} # herramientas 3D colgadas de la mano derecha del buzo
+var genero_buzo := "" # hombre o mujer: qué modelo está montado
+var _roll := 0.0
+var burbujas_corte := CPUParticles3D.new()
 var burbujas := CPUParticles3D.new()
 var chapoteo_part := CPUParticles3D.new()
 var polvo := CPUParticles3D.new()
@@ -90,7 +93,7 @@ var _mapa_h := PackedFloat32Array()
 # ---------- Partida ----------
 const LISTAS := ["basura", "montones", "muros", "monumentos", "tallados", "flota", "sabotajes", "boyas", "mensajes", "hablado", "criaturas", "rescates", "herramientas", "retos", "pos"]
 func nueva() -> Dictionary:
-	var e := {"v": 4, "monedas": 0, "carga": 0, "valor": 0, "traje": 0, "bolsa": 0, "aletas": 0, "guante": 0, "descargas": 0, "paso": 0, "salio_mar": false, "prologo": false, "final": false, "bitacora": false, "arcade": false, "pato": false, "mudo": false}
+	var e := {"v": 4, "monedas": 0, "carga": 0, "valor": 0, "traje": 0, "bolsa": 0, "aletas": 0, "guante": 0, "descargas": 0, "paso": 0, "salio_mar": false, "prologo": false, "final": false, "bitacora": false, "arcade": false, "pato": false, "mudo": false, "genero": "hombre"}
 	for k in LISTAS: e[k] = []
 	return e
 func val(k: String) -> float:
@@ -107,10 +110,12 @@ func cargar() -> void:
 	for k in LISTAS: if not (est[k] is Array): est[k] = []
 	est.basura = est.basura.map(func(x): return int(x)); est.mensajes = est.mensajes.map(func(x): return int(x))
 	est.paso = clampi(est.paso, 0, Datos.HISTORIA.size())
+	est.genero = "mujer" if str(est.get("genero", "hombre")) == "mujer" else "hombre"
 func _migrar(d: Dictionary) -> void: # el mapa creció: se conserva todo lo ganado, la basura vuelve a contar
 	for k in ["monedas", "traje", "bolsa", "aletas", "guante"]: est[k] = int(d.get(k, 0))
 	est.monedas += int(d.get("valor", 0))
 	for k in ["pato", "mudo", "salio_mar"]: est[k] = bool(d.get(k, false))
+	est.genero = "mujer" if str(d.get("genero", "hombre")) == "mujer" else "hombre" # la v3 ya dejaba elegir buzo
 	est.criaturas = d.get("criaturas", []).filter(func(x): return Datos.CRIATURAS.has(x))
 	est.herramientas = d.get("herramientas", []).filter(func(x): return Datos.HERRAMIENTAS.has(x))
 	est.rescates = d.get("rescates", []).map(func(x): return "rescate_abisal" if x == "rescate_medusa" else x).filter(func(x): return not Datos.de(Datos.RESCATES, x).is_empty())
@@ -141,11 +146,7 @@ func _ready() -> void:
 	var we := WorldEnvironment.new(); we.environment = amb; add_child(we)
 	sol.rotation = Vector3(-1.05, 2.7, 0); sol.light_color = Color("#fff2d2"); sol.light_energy = 1.15; add_child(sol)
 	camara.fov = 62; camara.near = .15; camara.far = 280; add_child(camara)
-	buzo = mundo.personaje("buzo"); add_child(cuerpo); cuerpo.add_child(buzo); anim = buzo.find_children("*", "AnimationPlayer", true, false)[0]; anim.play("flotar")
-	for m in buzo.find_children("*", "MeshInstance3D", true, false): mats_buzo.append(m.material_override)
-	mano = BoneAttachment3D.new(); mano.bone_name = "mano.R"; buzo.find_children("*", "Skeleton3D", true, false)[0].add_child(mano)
-	for k in Datos.HERRAMIENTAS:
-		var d: Dictionary = Datos.HERRAMIENTAS[k]; var m := MeshInstance3D.new(); m.mesh = mundo.malla(d.modelo)[0]; m.material_override = mundo.variante(d.modelo, {"usa_vida": 0.0, "brillo": .12}); m.visible = false; m.top_level = true; m.extra_cull_margin = 1.0; add_child(m); herr[k] = m
+	add_child(cuerpo); _montar_buzo(est.genero)
 	burbujas.amount = 14; burbujas.lifetime = 2.2; burbujas.local_coords = false; burbujas.randomness = 1.0; burbujas.direction = Vector3.UP; burbujas.spread = 14; burbujas.gravity = Vector3(0, 1.4, 0); burbujas.initial_velocity_min = .6; burbujas.initial_velocity_max = 1.3; burbujas.scale_amount_min = .4; burbujas.scale_amount_max = 1.3
 	var em := SphereMesh.new(); em.radius = .055; em.height = .11; em.radial_segments = 18; em.rings = 10; em.material = mundo.mat_agua(6); burbujas.mesh = em; add_child(burbujas)
 	chapoteo_part.amount = 18; chapoteo_part.lifetime = .65; chapoteo_part.one_shot = true; chapoteo_part.explosiveness = .88; chapoteo_part.emitting = false; chapoteo_part.local_coords = false
@@ -155,6 +156,7 @@ func _ready() -> void:
 	sp_mat.set_shader_parameter("albedo", mundo._blanca()); sp_mat.set_shader_parameter("caustica", mundo.caustica); sp_mat.set_shader_parameter("vida", mundo.tex_vida)
 	sp_mat.set_shader_parameter("usa_vida", 0.0); sp_mat.set_shader_parameter("brillo", .55); sp_mat.set_shader_parameter("rugoso", .15)
 	spm.material = sp_mat; chapoteo_part.mesh = spm; add_child(chapoteo_part)
+	burbujas_corte.amount = 16; burbujas_corte.lifetime = 1.4; burbujas_corte.one_shot = true; burbujas_corte.explosiveness = .8; burbujas_corte.emitting = false; burbujas_corte.local_coords = false; burbujas_corte.direction = Vector3.UP; burbujas_corte.spread = 60; burbujas_corte.gravity = Vector3(0, 2.2, 0); burbujas_corte.initial_velocity_min = .5; burbujas_corte.initial_velocity_max = 1.6; burbujas_corte.scale_amount_min = .3; burbujas_corte.scale_amount_max = .9; burbujas_corte.mesh = em; add_child(burbujas_corte)
 	var qs := PlaneMesh.new(); qs.size = Vector2(2.4, 2.4); qs.material = mundo.mat_agua(5); sombra.mesh = qs; add_child(sombra)
 	polvo.amount = 22; polvo.lifetime = .9; polvo.one_shot = true; polvo.explosiveness = .7; polvo.emitting = false; polvo.local_coords = false; polvo.direction = Vector3.UP; polvo.spread = 80; polvo.gravity = Vector3(0, -.8, 0); polvo.initial_velocity_min = .8; polvo.initial_velocity_max = 2.4; polvo.scale_amount_min = .5; polvo.scale_amount_max = 1.6; polvo.damping_min = 1.0; polvo.damping_max = 2.0
 	var pom := SphereMesh.new(); pom.radius = .06; pom.height = .12; pom.radial_segments = 8; pom.rings = 5
@@ -179,6 +181,38 @@ func _pantalla_carga() -> Dictionary:
 	for l in [txt, c]: l.add_theme_constant_override("outline_size", 8); l.add_theme_color_override("font_outline_color", Color(Hud.TINTA, .7))
 	var t := _label("Marea Limpia", 92, Hud.ESPUMA, true); t.position = Vector2(68, 44); t.size = Vector2(900, 130); t.add_theme_color_override("font_shadow_color", Color(Hud.TINTA, .55)); t.add_theme_constant_override("shadow_offset_y", 6); t.add_theme_constant_override("shadow_offset_x", 0); fondo.add_child(t)
 	return {"raiz": fondo, "barra": b, "txt": txt}
+# El buzo moderno (traje negro con azul): se arma de nuevo al cambiar entre hombre y mujer.
+func _montar_buzo(g: String) -> void:
+	var gen := "mujer" if g == "mujer" else "hombre"
+	if gen == genero_buzo and buzo != null: return
+	if buzo != null: cuerpo.remove_child(buzo); buzo.queue_free()
+	buzo = mundo.personaje("buzo_" + gen); cuerpo.add_child(buzo); genero_buzo = gen
+	anim = buzo.find_children("*", "AnimationPlayer", true, false)[0]; anim.play("flotar")
+	mats_buzo.clear()
+	for m in buzo.find_children("*", "MeshInstance3D", true, false): mats_buzo.append(m.material_override)
+	mano = BoneAttachment3D.new(); mano.name = "ManoHerramienta"; mano.bone_name = "mano.R"; buzo.find_children("*", "Skeleton3D", true, false)[0].add_child(mano)
+	herr.clear()
+	for k in Datos.HERRAMIENTAS: # cada herramienta cuelga de la mano, como se animó en Blender
+		var d: Dictionary = Datos.HERRAMIENTAS[k]; var sost := Node3D.new(); sost.name = "Herr_" + k; sost.position = Vector3(0, .065, 0); sost.visible = false; mano.add_child(sost)
+		var m := MeshInstance3D.new(); m.mesh = mundo.malla(d.modelo)[0]; m.material_override = mundo.variante(d.modelo, {"usa_vida": 0.0, "brillo": .45 if k in ["linterna", "sonar"] else .16}); m.extra_cull_margin = 1.5; sost.add_child(m)
+		if k == "cepillo": m.scale = Vector3.ONE * .8; m.rotation.x = -.35
+		herr[k] = sost
+func cambiar_genero(g: String) -> void:
+	est.genero = "mujer" if g == "mujer" else "hombre"; _montar_buzo(est.genero); son.toca("herramienta")
+	if modo in ["carga", "titulo"]: _escribir() # en la portada guardar() no escribe
+	else: guardar()
+	if portada != null and is_instance_valid(portada): _pinta_genero(portada)
+	if modo == "panel" and pestana == "Equipo": abrir("Equipo")
+func _boca_buzo() -> Vector3: return Vector3(0, 1.54 if genero_buzo == "mujer" else 1.59, .16)
+# Clips del buzo de la v0.3 que el buzo moderno no tiene: se usa el más parecido.
+const CLIP_RESPALDO := {"tallar": "usar_cuchillo", "cortar": "usar_cuchillo", "jalar": "usar_pinzas", "apuntar": "usar_sonar", "celebrar": "flotar", "superficie": "nadar", "caminar": "nadar"}
+func _clip(nom: String, mezcla := .3, vel_a := 1.0) -> void:
+	if anim == null: return
+	var c: String = nom if anim.has_animation(nom) else CLIP_RESPALDO.get(nom, "flotar")
+	if not anim.has_animation(c): c = "flotar"
+	if anim.current_animation != c: anim.play(c, mezcla)
+	anim.speed_scale = vel_a
+
 # Dibuja una muestra diminuta de cada efecto detrás de la pantalla de carga: así luego no hay tirones.
 func _preparar(carga: Dictionary) -> void:
 	carga.txt.text = "Llenando el tanque de aire"
@@ -317,7 +351,7 @@ func _process(d: float) -> void:
 	if modo == "juego": _objetivo(dt)
 	elif modo == "titulo": # el buzo saluda en la portada
 		var b := camara.global_basis; cuerpo.position = camara.position + b * Vector3(2.55, -.55 + sin(tiempo * 1.2) * .12, -5.2); var c := camara.position - cuerpo.position
-		cuerpo.rotation = Vector3(0, atan2(c.x, c.z) - .5 + sin(tiempo * .6) * .12, sin(tiempo * .9) * .06); burbujas.position = cuerpo.global_transform * (buzo.transform * Vector3(0, 1.3, .4)); pixel.visible = tiempo < .3
+		cuerpo.rotation = Vector3(0, atan2(c.x, c.z) - .5 + sin(tiempo * .6) * .12, sin(tiempo * .9) * .06); burbujas.position = cuerpo.global_transform * (buzo.transform * _boca_buzo()); pixel.visible = tiempo < .3
 
 func _mover2d(dt: float) -> void:
 	var e := ejes(); var q := Vector2i.ZERO
@@ -509,48 +543,47 @@ func _postura(dt: float) -> void:
 		var ob: Vector3 = uso.p - pos if not uso.is_empty() else Vector3(sin(giro), 0, cos(giro))
 		if Vector2(ob.x, ob.z).length() > .3: giro = lerp_angle(giro, atan2(ob.x, ob.z), minf(1, dt * 8))
 		var pie := estado_mov in ["tierra", "barco"]
-		inc = lerpf(inc, clampf(ob.normalized().y, -.7, .7) * .6 if not pie else 0.0, minf(1, dt * 5)); buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0 if pie else .25, minf(1, dt * 6))
-		buzo.position = Vector3(0, .08, 0) if pie else Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, -.95, 0)
+		inc = lerpf(inc, clampf(ob.normalized().y, -.7, .7) * .6 if not pie else 0.0, minf(1, dt * 5)); buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0 if pie else .25, minf(1, dt * 6)); _roll = lerpf(_roll, 0.0, minf(1, dt * 6))
+		buzo.position = Vector3.ZERO if pie else Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, -.92, 0)
 		cuerpo.position = pos + (Vector3.ZERO if pie else Vector3(0, sin(tiempo * 1.5) * .06, 0)); cuerpo.rotation = Vector3(-inc, giro, 0)
-		var an: String = uso.anim if not uso.is_empty() else "flotar"
-		if anim.current_animation != an: anim.play(an, .2)
-		anim.speed_scale = 1.15 if not uso.is_empty() else .8
-		burbujas.position = cuerpo.global_transform * (buzo.transform * Vector3(0, 1.3, .4)); return
+		if not uso.is_empty(): _clip(uso.anim, .15, 1.0)
+		else: _clip("flotar", .2, .8)
+		burbujas.position = cuerpo.global_transform * (buzo.transform * _boca_buzo()); return
+	# Movimientos del buzo moderno: se inclina hacia donde nada, rola en las curvas y patalea según la velocidad.
 	var en_pie := estado_mov in ["tierra", "barco"]
 	var v := (Vector2(vel.x, vel.z).length() if en_pie else vel.length()) if modo == "juego" else 0.0
 	var k := clampf(v / val("aletas"), 0.0, 1.0)
 	if en_pie:
 		if v > .35: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 10))
-		inc = lerpf(inc, 0.0, minf(1, dt * 10))
+		inc = lerpf(inc, 0.0, minf(1, dt * 10)); _roll = lerpf(_roll, 0.0, minf(1, dt * 10))
 		buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0, minf(1, dt * 10))
-		buzo.position = buzo.position.lerp(Vector3(0, .08, 0), minf(1, dt * 10))
+		buzo.position = buzo.position.lerp(Vector3.ZERO, minf(1, dt * 10)) # los pies del modelo están en su origen
 		cuerpo.position = pos; cuerpo.rotation = Vector3(0.0, giro, 0.0)
-		var tiene_cam := anim.has_animation("caminar")
-		var a := ("caminar" if tiene_cam else "nadar") if v > .45 else "flotar"
-		if anim.current_animation != a: anim.play(a, .25)
-		anim.speed_scale = clampf(.75 + v * .16, .75, 1.85) if v > .45 else .35
+		if v > .4: _clip("caminar", .25, clampf(.75 + v * .16, .75, 1.85))
+		else: _clip("flotar", .3, .35)
 	elif estado_mov == "superficie":
 		if v > .45: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 7))
 		inc = lerpf(inc, 0.0, minf(1, dt * 6))
-		var ac := smoothstep(.1, .6, k)
-		buzo.rotation.x = lerp_angle(buzo.rotation.x, lerpf(.16, 1.12, ac), minf(1, dt * 6))
-		var off_sup := Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, lerpf(-1.08, -.86, ac), 0)
-		buzo.position = buzo.position.lerp(off_sup, minf(1, dt * 8))
+		_roll = lerpf(_roll, clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.38, .38) * -k if v > .45 else 0.0, minf(1, dt * 6))
+		var ac := smoothstep(.12, .7, k)
+		buzo.rotation.x = lerp_angle(buzo.rotation.x, lerpf(.08, .65, ac), minf(1, dt * 6))
+		buzo.position = buzo.position.lerp(Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, lerpf(-1.32, -1.04, ac), 0), minf(1, dt * 8))
 		cuerpo.position = pos + Vector3(0, sin(tiempo * 2.0) * .05, 0)
-		cuerpo.rotation = Vector3(0.0, giro, clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.4, .4) * -k)
-		var a := "nadar" if k > .2 else "flotar"
-		if anim.current_animation != a: anim.play(a, .4)
-		anim.speed_scale = .65 + k * .75 if a == "nadar" else .75
+		cuerpo.rotation = Vector3(0.0, giro, _roll)
+		_clip("superficie", .32, .75 + k * .65)
 	else:
-		if v > .5: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 6)); inc = lerpf(inc, asin(clampf(vel.y / v, -1, 1)) * .85, minf(1, dt * 5))
-		else: inc = lerpf(inc, 0, minf(1, dt * 2))
-		var ac := smoothstep(.08, .55, k); buzo.rotation.x = lerp_angle(buzo.rotation.x, lerpf(.42, 1.42, ac), minf(1, dt * 5)); buzo.position = Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, -.82, 0)
-		cuerpo.position = pos + Vector3(0, sin(tiempo * 1.5) * .08, 0); cuerpo.rotation = Vector3(-inc, giro, clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.5, .5) * -k)
-		var a := "nadar" if k > .22 else "flotar"
-		if t_mano > 0.0 and k < .75 and en_mano != "": a = Datos.HERRAMIENTAS[en_mano].anim
-		if anim.current_animation != a: anim.play(a, .45)
-		anim.speed_scale = .6 + k * .75 if a == "nadar" else .8
-	burbujas.position = cuerpo.global_transform * (buzo.transform * Vector3(0, 1.3, .4))
+		if v > .45:
+			giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 6.5)); inc = lerpf(inc, asin(clampf(vel.y / v, -1, 1)) * .82, minf(1, dt * 5.2))
+			_roll = lerpf(_roll, clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.55, .55) * -k, minf(1, dt * 6.0))
+		else: inc = lerpf(inc, 0.0, minf(1, dt * 2.6)); _roll = lerpf(_roll, 0.0, minf(1, dt * 3.5))
+		var en_uso := t_mano > 0.0 and en_mano != ""
+		var ac := smoothstep(.08, .58, k); buzo.rotation.x = lerp_angle(buzo.rotation.x, lerpf(.35, .82 if en_uso else 1.35, ac), minf(1, dt * 5.2)); buzo.position = Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, -.92, 0)
+		cuerpo.position = pos + Vector3(0, sin(tiempo * 1.45) * .075, 0); cuerpo.rotation = Vector3(-inc, giro, _roll)
+		if en_uso and k < .75: _clip(Datos.HERRAMIENTAS[en_mano].anim, .3, .95)
+		elif _linterna_en_mano() and k < .35: _clip("usar_linterna", .3, .85)
+		elif k > .2: _clip("nadar", .32, clampf(.65 + k * .85, .65, 1.55))
+		else: _clip("flotar", .32, .8)
+	burbujas.position = cuerpo.global_transform * (buzo.transform * _boca_buzo())
 	var en_agua_cabeza := modo == "titulo" or (estado_mov == "agua" and burbujas.position.y < -.15)
 	burbujas.emitting = en_agua_cabeza
 	burbujas.visible = en_agua_cabeza or modo == "titulo"
@@ -632,6 +665,7 @@ func _ambiente(dt: float) -> void:
 	amb.ambient_light_energy = (.74 - hb * .14 - turbio * .12) * (1.0 + oscuro * .15); sol.light_energy = (1.0 - hb * .65) * (1.0 - turbio * .35) * (1.0 - oscuro * .95)
 	var tiene: bool = est.herramientas.has("linterna"); var ld := 2.8 if tiene else 2.0
 	var lp := pos + Vector3(sin(giro) * ld, 1.4, cos(giro) * ld)
+	if herr.has("linterna") and herr.linterna.visible: lp = _punta("linterna") + Vector3(sin(giro) * 2.2, .12, cos(giro) * 2.2) # la luz sale de la linterna
 	var f_luz := maxf(clampf((-y - 11.0) / 18.0, 0.0, 1.0) * 1.75, oscuro * 2.0) if tiene else maxf(hb * .8, oscuro * .55)
 	RenderingServer.global_shader_parameter_set("foco", Vector4(lp.x, lp.y, lp.z, f_luz if modo != "titulo" else 0.0))
 	var l := c * 1.04; RenderingServer.global_shader_parameter_set("horizonte", Vector4(l.r, l.g, l.b, (1 - hb) * (1.0 - turbio * .6) * (1.0 - oscuro)))
@@ -639,22 +673,29 @@ func _ambiente(dt: float) -> void:
 # ---------- Herramientas: se sacan, se usan y se ve el esfuerzo ----------
 func usar(h: String, p: Vector3, dur: float, fin: Callable, an := "") -> void:
 	_soltar(); vel = Vector3.ZERO; accion = ""; accion_f = Callable()
-	uso = {"h": h, "t": 0.0, "dur": dur, "p": p, "fin": fin, "anim": an if an != "" else Datos.HERRAMIENTAS[h].anim if h != "" else "jalar", "golpe": .15}
+	uso = {"h": h, "t": 0.0, "dur": dur, "p": p, "fin": fin, "anim": an if an != "" else Datos.HERRAMIENTAS[h].anim if h != "" else "usar_pinzas", "golpe": .15}
 	if h != "": en_mano = h; t_mano = dur + .35
 func _usando(dt: float) -> void:
 	var u := uso; u.t += dt; u.golpe -= dt; accion = ""; accion_f = Callable()
 	if u.golpe <= 0.0:
 		u.golpe = .42; _polvo(u.p + (pos - u.p).normalized() * .7, 10)
-		son.toca({"cuchillo": "corte", "cepillo": "empuja", "pinzas": "herramienta", "aspiradora": "recoge"}.get(u.h, "empuja"), randf_range(.85, 1.2))
+		if u.h in ["cuchillo", "pinzas", "aspiradora"] and estado_mov == "agua": _burbujas_en(_punta(u.h)) # cada corte suelta burbujas
+		if u.h == "aspiradora": u.golpe = .95; son.toca("aspiradora", randf_range(.92, 1.08))
+		else: son.toca({"cuchillo": "corte", "cepillo": "empuja", "pinzas": "herramienta"}.get(u.h, "empuja"), randf_range(.85, 1.2))
 	if u.t >= u.dur: uso = {}; u.fin.call()
+func _burbujas_en(p: Vector3) -> void: burbujas_corte.position = p; burbujas_corte.restart(); burbujas_corte.emitting = true
 func _polvo(p: Vector3, n := 22) -> void: polvo.amount = n; polvo.position = p; polvo.restart(); polvo.emitting = true
+func _linterna_en_mano() -> bool: return est.herramientas.has("linterna") and modo in ["juego", "charla"] and estado_mov == "agua" and (pos.y < -30.0 or oscuro > .4)
 func _en_la_mano(dt: float) -> void:
 	t_mano = maxf(0.0, t_mano - dt); var k := en_mano if t_mano > 0.0 else ""
-	if k == "" and est.herramientas.has("linterna") and modo in ["juego", "charla"] and estado_mov == "agua" and (pos.y < -30.0 or oscuro > .4): k = "linterna"
+	if k == "" and _linterna_en_mano(): k = "linterna"
 	for q in herr: herr[q].visible = q == k and modo != "titulo"
 	if k == "": return
-	var b := cuerpo.global_basis.orthonormalized() * Basis(Vector3.RIGHT, (sin(tiempo * 14.0) * .22 if not uso.is_empty() and k in ["cepillo", "cuchillo"] else 0.0) + (.12 if uso.is_empty() else .3))
-	herr[k].global_transform = Transform3D(b.scaled(Vector3.ONE * 1.25), mano.global_transform * Vector3(0, .34, 0))
+	var tallando: bool = not uso.is_empty() and k == "cepillo" # el cepillo va y viene sobre la piedra
+	herr[k].rotation = Vector3(sin(tiempo * 14.0) * .35 if tallando else 0.0, 0, 0)
+func _punta(k: String) -> Vector3: # dónde salen las burbujas y la luz de cada herramienta
+	if herr.has(k): return herr[k].global_transform * Vector3(0, {"aspiradora": .5, "pinzas": .44, "cuchillo": .24, "sonar": .25, "linterna": .2}.get(k, .2), 0)
+	return pos
 func _falta(h: String) -> bool: return h != "" and not est.herramientas.has(h)
 func _donde(h: String) -> String: return "Consigue %s: %s" % [Datos.HERRAMIENTAS[h].nombre.to_lower(), Datos.TIENDAS[Datos.HERRAMIENTAS[h].donde].nombre]
 
@@ -679,7 +720,7 @@ func _recoger(dt: float) -> void:
 			if tiempo > t_pres: son.toca("lleno")
 			_tope("Bolsa llena. Descarga en el barco, un muelle o una boya"); continue
 		q.va = .001; q.lento = req != ""; volando.append(q); est.basura.append(q.id); est.carga += d.peso; est.valor += q.valor
-		if req != "": en_mano = req; t_mano = 1.0; son.toca("corte" if req == "cuchillo" else "herramienta"); _polvo(q.p, 14)
+		if req != "": en_mano = req; t_mano = 1.0; son.toca("corte" if req == "cuchillo" else "herramienta"); _polvo(q.p, 14); _burbujas_en(q.p)
 
 func en_barco() -> bool: return (Vector2(pos.x, pos.z).length() < 7.5 and pos.y > -11.5) or estado_mov == "barco"
 func estacion() -> Dictionary:
@@ -901,10 +942,12 @@ func _sig_linea() -> void:
 		cuadro.queue_free(); cuadro = null; modo = "juego"; mundo.habla(""); lineas = []
 		if fin_charla.is_valid(): var f := fin_charla; fin_charla = Callable(); f.call()
 		return
-	var g: Dictionary = Datos.GENTE[lineas[i_linea][0]]; var h := cuadro.get_child(0); var n: Label = h.get_child(1).get_child(0)
-	n.text = g.nombre; n.add_theme_color_override("font_color", Color(g.color)); x.text = lineas[i_linea][1]; x.visible_ratio = 0.0; t_linea = 0.0; h.get_child(0).visible = g.foto != ""
+	var g: Dictionary = Datos.GENTE[lineas[i_linea][0]].duplicate(); var h := cuadro.get_child(0); var n: Label = h.get_child(1).get_child(0)
+	if lineas[i_linea][0] == "nilo": g.foto = "buzo_" + est.genero # el retrato es el del buzo que elegiste
+	n.text = g.nombre; n.add_theme_color_override("font_color", Color(g.color)); x.text = _con_genero(lineas[i_linea][1]); x.visible_ratio = 0.0; t_linea = 0.0; h.get_child(0).visible = g.foto != ""
 	if g.foto != "": h.get_child(0).get_child(0).texture = load("res://texturas/foto_%s.png" % g.foto)
 	mundo.habla(lineas[i_linea][0]); son.toca("paso")
+func _con_genero(x: String) -> String: return x.replace("¡Un buzo!", "¡Una buzo!") if est.genero == "mujer" else x
 func _charlando(dt: float) -> void:
 	t_linea += dt; var x: Label = cuadro.get_child(0).get_child(1).get_child(1); x.visible_ratio = minf(1.0, maxf(x.visible_ratio, t_linea * 46.0 / maxf(1.0, x.text.length())))
 
@@ -1094,10 +1137,29 @@ func _portada() -> void:
 	var s := _label("El mar de Isla Coralina dejó de cantar.\nAverigua por qué.", 28, Hud.ESPUMA); s.add_theme_constant_override("outline_size", 7); s.add_theme_color_override("font_outline_color", Color(Hud.TINTA, .45)); v.add_child(s)
 	var e := Control.new(); e.custom_minimum_size.y = 16; v.add_child(e)
 	var b := _boton("Continuar" if est.basura.size() or est.paso else "Al agua", Hud.CORAL, Color("#b9301f"), Color.WHITE, 42); b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN; b.custom_minimum_size = Vector2(290, 96); b.pressed.connect(empezar); v.add_child(b)
+	_fila_genero(v, 22, ESPUMA_PORTADA)
+
+# Elegir buzo: en la portada y en la pestaña Equipo. Se guarda en la partida.
+const ESPUMA_PORTADA := Color("#f3fbf6")
+func _fila_genero(v: Container, n: int, col: Color) -> void:
+	var row := HBoxContainer.new(); row.name = "fila_genero"; row.add_theme_constant_override("separation", 10); v.add_child(row)
+	var l := _label("Tu buzo:", n + 2, col, true); l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN; l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if col == ESPUMA_PORTADA: l.add_theme_constant_override("outline_size", 6); l.add_theme_color_override("font_outline_color", Color(Hud.TINTA, .55))
+	row.add_child(l)
+	for g in ["hombre", "mujer"]:
+		var b := _boton(g.capitalize(), Color("#1486e8"), Color("#0c559a"), Color.WHITE, n); b.name = "gen_" + g; b.custom_minimum_size = Vector2(136, 54); b.size_flags_vertical = Control.SIZE_SHRINK_CENTER; b.pressed.connect(cambiar_genero.bind(g)); row.add_child(b)
+	_pinta_genero(v)
+func _pinta_genero(raiz: Node) -> void:
+	for g in ["hombre", "mujer"]:
+		var b: Button = raiz.find_child("gen_" + g, true, false)
+		if b == null: continue
+		var on: bool = est.genero == g; var c := Color("#1486e8") if on else Color(Hud.TINTA, .5)
+		for k in ["normal", "hover"]: b.add_theme_stylebox_override(k, _estilo(c, 18, 12, Color("#0c559a") if on else Color.TRANSPARENT))
+		b.text = ("✓ " if on else "") + g.capitalize()
 
 func empezar() -> void:
 	if modo != "titulo" or not is_processing(): return
-	portada.queue_free(); pixel.visible = false; modo = "juego"; cam_p = Vector3(999, 0, 0); hud.guia = est.basura.is_empty(); _soltar()
+	portada.queue_free(); portada = null; pixel.visible = false; modo = "juego"; cam_p = Vector3(999, 0, 0); hud.guia = est.basura.is_empty(); _soltar()
 	cam_p = camara.position
 	var empieza := func(): hud.rotular(Datos.CAPITULOS[0], "Capítulo 1", 4.5); if hud.guia: hud.avisar("Pulgar izquierdo: nadar. Pulgar derecho: mirar.", 6)
 	if est.prologo: hud.rotular(Datos.CAPITULOS[paso().cap] if not paso().is_empty() else "Mar libre", "Capítulo %d" % (paso().cap + 1) if not paso().is_empty() else "Isla Coralina")
@@ -1176,6 +1238,7 @@ func _ver_tienda(q: VBoxContainer) -> void:
 		var c := _tarjeta(q, tope); _dos(c, m.nombre, m.txt % m.valores[n] + ("" if tope else ". Siguiente: %s" % m.valores[n + 1])); _precio(c, "compra_" + k, "Al máximo" if tope else "Pide traje" if falta(k) else str(m.costos[n]), tope, falta(k) or (not tope and est.monedas < m.costos[n]), comprar.bind(k))
 func _ver_equipo(q: VBoxContainer) -> void:
 	q.add_child(_label("%d monedas. Inés vende herramientas y bolsas; Bruno, trajes, aletas, guantes y luz." % est.monedas, 22, Hud.MAR, true))
+	var cg := PanelContainer.new(); cg.add_theme_stylebox_override("panel", _estilo(Color("#e1f1f7"), 18, 12)); q.add_child(cg); _fila_genero(cg, 20, Hud.TINTA)
 	for k in Datos.HERRAMIENTAS:
 		var h: Dictionary = Datos.HERRAMIENTAS[k]; var tiene: bool = est.herramientas.has(k); var c := _tarjeta(q, tiene); _dos(c, h.nombre, h.txt)
 		var l := _label("Tuya ✓" if tiene else Datos.TIENDAS[h.donde].nombre, 20, Color("#1f7a55") if tiene else Hud.MAR, true); l.custom_minimum_size.x = 190; l.size_flags_horizontal = Control.SIZE_SHRINK_END; l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; c.add_child(l)

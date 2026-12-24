@@ -61,6 +61,13 @@ void fragment() {
 	c *= 1.0 - 0.45 * interior;
 	// Franja húmeda en la línea de flotación (casco del barco, pilotes, rocas costeras).
 	c *= mix(1.0, 0.84, mojado);
+	// Neopreno oscuro, metal cepillado (tanque y herramientas) y cristales aguamarina: se detectan por color.
+	float luma_c = clamp(dot(c, vec3(0.3, 0.59, 0.11)), 0.0, 1.0);
+	float croma = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+	float sin_vida = 1.0 - clamp(usa_vida, 0.0, 1.0);
+	float oscuro = smoothstep(0.09, 0.018, luma_c) * sin_vida * (1.0 - piedra);
+	float metalico = smoothstep(0.22, 0.36, luma_c) * smoothstep(0.76, 0.56, luma_c) * smoothstep(0.18, 0.04, croma) * sin_vida * (1.0 - piedra);
+	float cristal = smoothstep(0.46, 0.80, min(c.g, c.b) - c.r) * smoothstep(0.45, 0.82, max(c.g, c.b)) * sin_vida;
 
 	// Tinte marino por profundidad al mirar bajo el agua desde la superficie.
 	float cam_arriba = smoothstep(-0.15, 0.05, CAMERA_POSITION_WORLD.y);
@@ -71,8 +78,13 @@ void fragment() {
 	vec3 c_base = mix(c, col_agua_sup, tinte_sup);
 
 	ALBEDO = c_base;
-	ROUGHNESS = mix(rugoso, min(rugoso, 0.22), mojado);
-	SPECULAR = mix(0.4, 0.62, mojado);
+	float r_base = mix(rugoso, min(rugoso, 0.36), oscuro);
+	r_base = mix(r_base, min(r_base, 0.25), metalico);
+	r_base = mix(r_base, min(r_base, 0.18), cristal);
+	ROUGHNESS = mix(r_base, min(r_base, 0.20), mojado);
+	float sp_base = mix(0.4, 0.60, max(oscuro, cristal));
+	sp_base = mix(sp_base, 0.72, metalico);
+	SPECULAR = mix(sp_base, 0.68, mojado);
 #ifdef CON_NORMAL
 	NORMAL_MAP = texture(relieve, UV).rgb;
 #endif
@@ -80,7 +92,7 @@ void fragment() {
 	vec2 q = wp.xz + wp.y * 0.25;
 	float ca = min(texture(caustica, q * 0.115 + vec2(TIME * 0.023, TIME * 0.017)).r, texture(caustica, q * 0.137 + vec2(-TIME * 0.019, TIME * 0.026)).r);
 	ca *= 1.0 - interior;
-	float borde = (1.0 - interior * 0.8) * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	float borde = (1.0 - interior * 0.8) * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), mix(3.0, 3.8, oscuro));
 	vec3 lf = foco.xyz - wp;
 	float alcance_foco = 0.006 / max(1.0, foco.w * 1.15);
 	float luz_foco = min(foco.w / (1.0 + 1.15 * foco.w), 0.65);
@@ -89,7 +101,8 @@ void fragment() {
 	float ca_f = mix(1.5, 0.72, cam_arriba);
 	vec3 em_agua = foco_c * luz_foco * bajo_agua * exp(-dot(lf, lf) * alcance_foco) * vec3(0.92, 0.97, 1.0)
 		+ c_base * (ca * ca_f * exp(prof * 0.045) * arriba * bajo_agua)
-		+ vec3(0.16, 0.52, 0.56) * borde * 0.42 * exp(prof * 0.02) * bajo_agua;
-	vec3 em_seco = (c_base * (0.06 * arriba) + vec3(0.28, 0.44, 0.54) * borde * 0.14 * arriba) * seco;
-	EMISSION = em_agua + em_seco + c_base * mix(0.17, 0.07, seco) + c_base * (brillo * (0.55 + 0.45 * sin(TIME * 3.0 + wp.x)));
+		+ mix(vec3(0.16, 0.52, 0.56), vec3(0.03, 0.22, 0.46), oscuro) * borde * mix(0.42, 0.26, oscuro) * exp(prof * 0.02) * bajo_agua;
+	vec3 em_seco = (c_base * (0.06 * arriba) + mix(vec3(0.28, 0.44, 0.54), vec3(0.10, 0.26, 0.46), oscuro) * borde * mix(0.14, 0.075, oscuro) * arriba) * seco;
+	vec3 em_cristal = c_base * cristal * (0.26 + 0.14 * sin(TIME * 2.4 + wp.x * 0.9 + wp.z * 0.7)) * mix(0.45, 1.0, bajo_agua);
+	EMISSION = em_agua + em_seco + em_cristal + c_base * mix(0.17, 0.07, seco) + c_base * (brillo * (0.55 + 0.45 * sin(TIME * 3.0 + wp.x)));
 }
