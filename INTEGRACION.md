@@ -55,7 +55,7 @@ Las misiones están integradas en el sistema de la base, no en uno aparte:
 - Se cuentan con los diálogos (`charla`) y los rótulos de la base. Nunca detienen la historia principal.
 - En el **mapa** y el **minimapa** aparecen como rombos con su letra: cian si están en curso y oro si están completadas. Con el sonar, un anillo o un "?" marca dónde hay algo escondido.
 - Una **estrella cian** en pantalla apunta al siguiente objetivo de la misión cuando estás cerca.
-- Antes de descubrir una zona no se adelanta nada: sus rescates, su basura en el mapa y su rótulo de zona permanecen ocultos.
+- Antes de su capítulo una zona no se descubre: si llegas nadando, solo aparece un aviso de que hay algo escondido. Antes de llegar a su paso no se adelanta nada: el animal atrapado no se dibuja, y su basura en el mapa y su rótulo de zona permanecen ocultos.
 - **Retos nuevos de Antigravity:** *Explorador secreto* y *Guardián de las leyendas*. *Guardia oceánica* pasa a 10 rescates.
 - Al completar una zona se enciende como en Antigravity: halo, partículas y un cardumen que gira alrededor.
 
@@ -86,10 +86,10 @@ Godot 4.8, macOS.
 | Sección | Resultado | Qué cubre |
 |---|---|---|
 | `mecanica` | 43 ok, 0 fallos | 20 tipos de basura, toda la basura al alcance, zonas completas, barreras, viajes, migraciones v1/v2/v3 (incluye género) |
-| `historia` | 68 ok, 0 fallos | La historia completa de Nilo desde cero, en 74 s de reloj (el límite es 115 s) |
+| `historia` | 69 ok, 0 fallos | La historia completa de Nilo desde cero, en 74 s de reloj (el límite es 115 s) |
 | `criaturas` | 24 ok, 0 fallos | Las 23 especies |
-| `integracion` (nueva) | 46 ok, 0 fallos | Ver el detalle abajo |
-| `fps` | 142–258 fps en la Mac | Bahía 155, jardín 142, bosque 192, banco 205, fosa 258, isla 223 |
+| `integracion` (nueva) | 49 ok, 0 fallos | Ver el detalle abajo |
+| `fps` | 154–397 fps en la Mac | Bahía 154, jardín 171, bosque 195, banco 305, fosa 397, isla 206 |
 
 Secciones extra: `ui` 0 fallos, `limpio` 0 fallos y `retratos` 0 fallos.
 
@@ -97,7 +97,8 @@ La sección `integracion` comprueba:
 - elegir buzo en la portada y en Equipo, y que la elección se guarde y se cargue;
 - que la mano tenga las 6 herramientas y que cada una se use con su clip y se vea en la mano;
 - llegar a las 3 zonas ocultas sin chocar con roca y dentro del traje inicial;
-- que los rescates no aparezcan antes de tiempo;
+- que ninguna zona se descubra antes de su capítulo, aunque llegues nadando;
+- que los rescates no aparezcan (ni se dibujen) antes de tiempo;
 - descubrir cada zona y limpiar sus 6 residuos;
 - leer la bitácora, liberar a la Tortuga Guardiana y a la mantarraya, y despertar la perla;
 - los retos nuevos;
@@ -116,7 +117,7 @@ La sección `integracion` comprueba:
 | `i00_portada_mujer.jpg` | Portada con la elección de buzo |
 | `i01_equipo_genero.jpg` | Elección de buzo en Equipo |
 | `i02_buzo_{hombre,mujer}_nadando.jpg`, `i03_buzo_{hombre,mujer}_flotando.jpg`, `i04_buzo_{hombre,mujer}_barco.jpg` | Buzo hombre y mujer |
-| `i05_herramienta_{cuchillo,pinzas,aspiradora,sonar,linterna,cepillo}.jpg` | Cada herramienta en uso |
+| `i05_herramienta_{cuchillo,pinzas,aspiradora,sonar,linterna,cepillo}.jpg` | Cada herramienta en uso (acercamiento a la mano) |
 | `i10_zona_*_antes.jpg`, `i11_descubre_*.jpg`, `i12_zona_*_completada.jpg`, `i12_cueva_cristal_interior.jpg` | Las 3 zonas ocultas: antes, al descubrirlas (con diálogo) y encendidas |
 | `i13_historia_mision_en_curso.jpg`, `i13_historia_misiones.jpg` | Pestaña Historia con las misiones nuevas |
 | `i14_mapa_zonas.jpg` | Mapa con las zonas |
@@ -126,11 +127,12 @@ La sección `integracion` comprueba:
 ## APK
 
 - **Ruta:** `MareaLimpia.apk` en la raíz del worktree. No se sube al repositorio: está en `.gitignore`.
-- **Tamaño:** 119 034 898 bytes (114 MB).
+- **Tamaño:** 119 034 898 bytes (114 MB). SHA-256 empieza con `a0e3ee30fea818f4`.
 - **Versión:** `com.marealimpia.juego`, versionCode **4**, versionName **0.4**, arm64-v8a, firmado con la llave de depuración, igual que la 0.3.
 
 ## Notas
 
 - **Assets viejos que quedan en el repositorio sin usarse:** `buzo.glb` (buzo amarillo), sus texturas, `foto_buzo.png` y los modelos viejos de herramientas. Se dejaron para no tocar binarios de la base; se pueden borrar después.
 - **Texto según el buzo elegido:** con la buzo mujer, Inés dice «¡Una buzo!». "Buzo" es común en cuanto al género.
+- **Cuchillo:** se muestra a 1,3× su tamaño de Blender porque la hoja delgada casi no se distinguía en pantalla.
 - **Diálogos condicionados:** las líneas de Bruno y Barrales en las misiones secundarias solo salen si ya los conociste en la historia.
