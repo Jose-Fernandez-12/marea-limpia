@@ -66,8 +66,13 @@ func s_ui() -> void: # diálogos, tiendas, herramientas en la mano, retos y pane
 		var m: Dictionary = {"p": w.arcade_pos, "frente": Basis(Vector3.UP, -.8).z, "d": Datos.MAQUINITA, "id": "arcade"} if id == "arcade" else Datos.de(w.monumentos, id)
 		ir(m.p + m.frente * 5.0, atan2(-m.frente.x, -m.frente.z)); await seg(.2); j._entrar_reto(m); while j.modo != "puzzle": await seg(.05)
 		await seg(.6); await foto("u08_" + id); j._pulsa("salir"); while j.modo != "juego": await seg(.05)
+func ocultas_hechas(paso := 3) -> void: # las zonas ocultas ya recorridas: sus diálogos no interrumpen otras pruebas
+	for d in Datos.OCULTAS:
+		j.est.ocultas[d.id] = {"paso": paso, "bitacora": true, "eco": paso >= 3}
+		if not j.est.zonas_ocultas.has(d.id): j.est.zonas_ocultas.append(d.id)
+		if paso >= 3 and not j.est.historias.has(d.id): j.est.historias.append(d.id)
 func s_limpio() -> void: # el mar ya recuperado
-	await entrar(); for q in j.mundo.basura: j.est.basura.append(q.id)
+	await entrar(); ocultas_hechas(); for q in j.mundo.basura: j.est.basura.append(q.id)
 	for q in j.mundo.montones: j.est.montones.append(q.id)
 	for q in Datos.MONUMENTOS: j.est.monumentos.append(q.id); j.est.tallados.append(q.id)
 	for q in Datos.FLOTA: j.est.flota.append(q.id)
@@ -206,7 +211,7 @@ func s_mecanica() -> void:
 	for isla in [Datos.ISLA, Datos.FARO]: # llega nadando a la playa y camina hasta la tienda
 		var d: Vector2 = (Vector2.ZERO - isla).normalized().rotated(.7); var p: Vector2 = isla + d * 27.0; ir(Vector3(p.x, 0, p.y), atan2(-d.x, -d.y), 0); await seg(.2); dedo(0, Vector2(200, 500)); arrastra(0, Vector2(200, 420), Vector2(0, -80)); await juego(3.2); dedo(0, Vector2.ZERO, false); ver("sale caminando a la isla", j.estado_mov == "tierra", [j.estado_mov, j.pos])
 	# Barreras: cierran de verdad, y abren
-	j.est.traje = 3; j.est.aletas = 1; j.est.herramientas = ["cuchillo", "pinzas"]
+	j.est.traje = 3; j.est.aletas = 1; j.est.herramientas = ["cuchillo", "pinzas"]; ocultas_hechas(1) # la Cueva de Cristal ya descubierta: su diálogo no frena la prueba
 	for m in w.muros:
 		var b := w.boca_de(m.d.cueva); var fuera: Vector3 = m.p - b[1] * (m.r + 5.0); var cv: Vector3 = Datos.de(w.cuevas, m.d.cueva).o
 		for abierto in [false, true]:
@@ -237,7 +242,7 @@ func s_mecanica() -> void:
 		var f := FileAccess.open(j.ARCHIVO, FileAccess.WRITE); f.store_string(JSON.stringify(v)); f.close(); j.cargar(); ver("migra una partida v%d" % v.v, j.est.v == 4 and j.est.monedas == v.monedas + v.get("valor", 0) and j.est.traje == v.traje and j.est.monumentos == (["tortuga"] if v.mural else []) and j.est.basura.is_empty() and j.est.herramientas == v.get("herramientas", []) and j.est.genero == v.get("genero", "hombre"), [j.est.genero, j.est.monedas, j.est.rescates, j.est.retos, j.est.herramientas]); j._restaurar()
 	for s in Datos.MONUMENTOS + [Datos.MAQUINITA]: for k in s.salas.size(): ver("sala %s %d con pista" % [s.id, k], s.salas[k].pista != "") if s.salas[k].pista == "" else null
 func s_criaturas() -> void: # las 23 especies vuelven, se pueden ver y se descubren
-	await entrar(); var w: Mundo = j.mundo
+	await entrar(); ocultas_hechas(); var w: Mundo = j.mundo
 	for q in w.basura: j.est.basura.append(q.id)
 	for q in w.montones: j.est.montones.append(q.id)
 	for q in Datos.MONUMENTOS: j.est.monumentos.append(q.id)
