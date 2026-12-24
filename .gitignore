@@ -1,0 +1,15 @@
+# Caché y archivos que Godot y Blender regeneran
+app/.godot/
+*.blend1
+*.blend2
+.DS_Store
+
+# Enlaces a tu SDK de Android: son locales de esta Mac
+.android-sdk/
+
+# La app se genera de nuevo con Godot; no se guarda en el repo
+MareaLimpia.apk
+MareaLimpia.apk.idsig
+
+# Configuración local de Claude
+.claude/

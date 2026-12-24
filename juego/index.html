@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Marea Limpia</title>
+<meta name="claude:search" content="Marea Limpia, a 3D ocean exploration and cleanup game prototype in Spanish for phones. The player swims as a diver with touch controls, collects trash, sells it at a boat, buys upgrades, discovers sea creatures and enters stone murals that turn into 2D pixel art puzzles. Bright low poly underwater look.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0f7f92">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&family=VT323&display=swap">
+<link rel="stylesheet" href="css/juego.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js"}}</script>
+</head>
+<body class="titulo">
+<canvas id="mundo" aria-label="Océano en 3D"></canvas>
+<canvas id="pixel" aria-label="Puzzle en pixel art"></canvas>
+<div id="toque"></div>
+<div id="marcas"></div>
+<div id="palanca"><i></i></div>
+<div id="velo"></div>
+
+<header id="hud">
+  <div class="datos">
+    <div class="monedas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffd23e"/><circle cx="12" cy="12" r="6.5" fill="none" stroke="#c98a00" stroke-width="2.4"/></svg><b id="monedas">0</b></div>
+    <div class="carga"><span id="cargaTxt">Bolsa 0/12</span><div><i id="cargaBarra"></i></div></div>
+    <div class="fondo" id="fondo">0 m</div>
+  </div>
+  <p id="meta"></p>
+  <div class="menu">
+    <button id="bBitacora" aria-label="Abrir bitácora"><svg viewBox="0 0 24 24"><path d="M4 4h7v16H4zM13 4h7v16h-7z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg></button>
+    <button id="bSonido" aria-label="Quitar o poner sonido"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path id="ondas" d="M16 8.5c2 2 2 5 0 7M18.5 6c3.5 3.5 3.5 8.500 0 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  </div>
+</header>
+
+<div id="nado">
+  <button id="bSube" aria-label="Subir"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button id="bBaja" aria-label="Bajar"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</div>
+<button id="accion" hidden></button>
+<div id="aviso" role="status"></div>
+<article id="ficha"><img alt=""><div><small></small><h2></h2><p></p></div></article>
+
+<section id="barra2d">
+  <div class="arriba"><div><h2 id="salaNombre"></h2><p id="salaPista"></p></div><button id="bSalir">Salir</button></div>
+  <div class="abajo"><button id="bDeshacer">Deshacer</button><button id="bReiniciar">Reiniciar</button></div>
+</section>
+
+<section id="panel" hidden>
+  <div class="hoja"><nav id="pestanas"></nav><button id="bCerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button><div id="cuerpo"></div></div>
+</section>
+
+<main id="portada">
+  <h1>Marea<br>Limpia</h1>
+  <p>Limpia el océano, devuélvele el color y descubre lo que esconde.</p>
+  <button id="bJugar" disabled>Llenando el océano…</button>
+  <p class="como">Izquierda: nadar. Derecha: mirar.<br>La basura se recoge al acercarte.</p>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
