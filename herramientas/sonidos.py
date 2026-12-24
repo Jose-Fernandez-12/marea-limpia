@@ -149,3 +149,93 @@ for i in range(N_LOOP):
 pk = max(abs(x) for x in sup) or 1.0
 sup = [x * (.42 / pk) for x in sup]
 guardar('superficie', sup)
+
+# ---------- Fase 2: zonas ocultas, historia y red aspiradora ----------
+# 7. Secreto: acorde submarino profundo místico + arpegio cristalino con eco
+random.seed(41)
+L = int(1.90 * F); b = [0.] * L
+# Colchón místico Dmaj7 con leve vibrato subacuático
+for f, vol, atk in [(146.83, .22, .16), (220.00, .18, .18), (369.99, .15, .20), (554.37, .12, .22)]:
+    ph = 0.0
+    for i in range(int(1.82 * F)):
+        t = i / F; u = t / 1.82
+        fv = f * (1.0 + 0.0035 * math.sin(2.0 * math.pi * 3.1 * t))
+        ph += 2.0 * math.pi * fv / F
+        env = min(1.0, t / atk) * math.exp(-2.1 * u) * (1.0 - max(0.0, (u - .85) / .15))
+        b[i] += (math.sin(ph) * .82 + onda('triangle', ph * 2.0) * .18 * math.exp(-3.0 * u)) * vol * env
+# Brisa cristalina breve de entrada
+lp_s = 0.0
+for i in range(int(.55 * F)):
+    t = i / F; r = random.uniform(-1.0, 1.0)
+    lp_s += (r - lp_s) * .14
+    b[i] += lp_s * .18 * math.sin(math.pi * t / .55)
+# Arpegio cristalino ascendente + eco suave de gruta
+arpegio_sec = [(587.33, .10, .75, .22), (739.99, .20, .78, .22), (880.00, .30, .82, .23), (1108.73, .40, .86, .21), (1318.51, .50, .92, .19), (1479.98, .60, 1.02, .18)]
+for f, ts, dur, vol in arpegio_sec:
+    for rep_dt, rep_g in [(0.0, 1.0), (.26, .28)]:
+        for i in range(int(dur * F)):
+            idx = int((ts + rep_dt) * F) + i
+            if idx >= L: break
+            t = i / F; u = t / dur
+            env = min(1.0, i / 110.0) * math.exp(-3.8 * u)
+            sig = math.sin(2*math.pi*f*t) * .76 + math.sin(2*math.pi*f*2*t) * .17 * math.exp(-4.5*u) + math.sin(2*math.pi*f*3*t) * .07 * math.exp(-7.0*u)
+            b[idx] += sig * vol * rep_g * env
+pk = max(abs(x) for x in b) or 1.0
+if pk > .82: b = [x * (.82 / pk) for x in b]
+guardar('secreto', b)
+
+# 8. Historia: cadencia cálida e inspiradora de bitácora/capítulo
+L = int(1.50 * F); b = [0.] * L
+# Arpegio cálido de base (G3 - D4 - B4)
+for f, ts, vol in [(196.00, 0.0, .18), (293.66, .04, .16), (493.88, .08, .14)]:
+    dur = 1.32
+    for i in range(int(dur * F)):
+        idx = int(ts * F) + i
+        if idx >= L: break
+        t = i / F; u = t / dur
+        env = min(1.0, i / 220.0) * math.exp(-2.6 * u)
+        b[idx] += (math.sin(2*math.pi*f*t) * .78 + onda('triangle', 2*math.pi*f*t) * .22) * vol * env
+# Frase melódica cálida (D5 -> E5 -> F#5 -> G5 + brillo G6 -> B5)
+frase_hist = [(587.33, .06, .48, .26), (659.25, .21, .48, .26), (739.99, .36, .52, .27), (783.99, .52, .90, .32), (1567.98, .54, .65, .11), (987.77, .68, .78, .24)]
+for f, ts, dur, vol in frase_hist:
+    for i in range(int(dur * F)):
+        idx = int(ts * F) + i
+        if idx >= L: break
+        t = i / F; u = t / dur
+        env = min(1.0, i / 130.0) * math.exp(-3.5 * u)
+        sig = math.sin(2*math.pi*f*t) * .74 + onda('triangle', 2*math.pi*f*2*t) * .20 * math.exp(-3.2*u) + math.sin(2*math.pi*f*3*t) * .06 * math.exp(-6.0*u)
+        b[idx] += sig * vol * env
+pk = max(abs(x) for x in b) or 1.0
+if pk > .82: b = [x * (.82 / pk) for x in b]
+guardar('historia', b)
+
+# 9. Aspiradora: impulso suave de hidroturbina submarina con flujo de agua
+random.seed(53)
+L = int(.80 * F); b = [0.] * L
+ph_t = 0.0; lp_w = hp_w = prev_w = 0.0
+for i in range(L):
+    t = i / F; u = t / .80
+    # Envolvente suave de succión (sube a 0.25s y cae suavemente)
+    surge = math.sin(math.pi * (u ** .78))
+    f_turb = 165.0 + 185.0 * surge
+    ph_t += 2.0 * math.pi * f_turb / F
+    turb = (math.sin(ph_t) * .68 + math.sin(ph_t * 2.0) * .24 + math.sin(ph_t * 3.0) * .08) * .30 * surge
+    # Flujo hidrodinámico filtrado pasa-banda que sube con la turbina
+    r = random.uniform(-1.0, 1.0)
+    a_lp = .08 + .22 * surge
+    lp_w += (r - lp_w) * a_lp
+    hp_w = .84 * (hp_w + lp_w - prev_w); prev_w = lp_w
+    flujo = hp_w * .72 * (surge ** 1.15)
+    b[i] = turb + flujo
+# Burbujitas suaves succionadas en la boquilla
+for f0, f1, ts, dur, vol in [(520, 940, .14, .065, .09), (660, 1180, .23, .06, .085), (580, 1020, .34, .065, .075), (720, 1280, .44, .055, .06)]:
+    ph = 0.0
+    for i in range(int(dur * F)):
+        idx = int(ts * F) + i
+        if idx >= L: break
+        u = i / (dur * F)
+        ph += 2.0 * math.pi * (f0 * ((f1 / f0) ** u)) / F
+        b[idx] += math.sin(ph) * vol * min(1.0, i / 70.0) * math.exp(-5.0 * u)
+pk = max(abs(x) for x in b) or 1.0
+b = [x * (.56 / pk) for x in b]
+guardar('aspiradora', b)
