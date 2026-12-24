@@ -6,6 +6,15 @@ Juego de celular para Android: limpias un arrecife en 3D y, al hacerlo, le regre
 
 Nilo llega a Isla Coralina con una grabadora: su abuela quiere volver a oír cantar a Luna, la ballena que encendía el agua de azul. Pero el mar está en silencio y lleno de basura. Siete guardianes de piedra guardan las notas de su canción, y cada capítulo recupera algunas: la bahía, los animales encerrados, el farero, la flota de pesca ilegal de Barrales, el naufragio y la caverna donde está Lucero, la cría de Luna.
 
+## Novedades de la versión 0.4 (`feat/integracion`)
+
+Base: la 0.3 de abajo. Encima se trajo lo mejor de `feat/buzo-historia` (detalle en `INTEGRACION.md`):
+
+- **Buzo moderno** con traje negro y azul y tanque realista. **Eliges hombre o mujer** en la portada o en Equipo; se guarda en la partida. Nilo sigue siendo el protagonista, con su retrato nuevo.
+- **Herramientas 3D en la mano** (cuchillo, pinzas, linterna, aspiradora y sonar) con las animaciones de uso del buzo moderno; el cuchillo y las pinzas sueltan burbujas y la aspiradora suena.
+- **20 tipos de basura**: vaso de café, mascarilla, chancla, celular, boya rota, tubo de PVC, silla de playa y ancla oxidada, en el fondo, a flote y en las playas.
+- **Tres zonas ocultas** como misiones secundarias dentro de los capítulos de la historia: la Cueva de Cristal (detrás de la Gruta de los Cristales), el pecio «Estrella del Sur» y el Santuario de la Marea. Aparecen en la pestaña Historia y en el mapa.
+
 ## Novedades de la versión 0.3 (`feat/oceano-historia`)
 
 - **Historia en 6 capítulos y 33 pasos**, con Inés, Bruno, Lía y Julián Barrales. La marca amarilla siempre dice a dónde ir.

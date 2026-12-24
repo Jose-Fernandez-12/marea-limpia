@@ -1,4 +1,4 @@
-"""Ilustracion ancha de la pantalla de carga: app/texturas/portada.jpg (2720x1224), y retrato de Nilo (foto_buzo.png).
+"""Ilustracion ancha de la pantalla de carga: app/texturas/portada.jpg (2720x1224), con Nilo de buzo moderno (los retratos foto_buzo_hombre/mujer los hace app/pruebas/auto.gd, sección retratos).
 Uso: blender -b --factory-startup -P blender/portada.py -- [ancho muestras]"""
 import sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -26,7 +26,7 @@ b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value =
 r = m.node_tree.nodes.new('ShaderNodeTexNoise'); r.inputs['Scale'].default_value = 3; bu = m.node_tree.nodes.new('ShaderNodeBump'); bu.inputs['Strength'].default_value = .35; m.node_tree.links.new(r.outputs[0], bu.inputs['Height']); m.node_tree.links.new(bu.outputs[0], b.inputs['Normal']); me.materials.append(m)
 S = lambda x, y, d=0: (x, y, suelo(x, y)+d)
 # Nilo al centro, con un guardian detras; a la izquierda lo sucio, a la derecha lo que ya revivio
-poner('buzo', (.1, -1.2, 1.75), -28, 1.25, (52, 0), 'nadar', 10)
+poner('buzo_hombre', (.1, -1.2, 1.75), -28, 1.25, (52, 0), 'nadar', 10)  # v0.4: el buzo moderno
 poner('pedestal', S(3.6, 9), 0, 1.25); poner('tortuga', (3.6, 9, suelo(3.6, 9)+2.6), 15, 2.0)
 poner('ballena', (-3.2, 33, 9.4), 62, 1.7, (-6, 0))
 poner('tortuga', (6.6, 3.4, 4.5), -48, 1.15, (12, -14))
