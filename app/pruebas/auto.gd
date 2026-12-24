@@ -353,6 +353,10 @@ func _zonas_ocultas() -> void: # se llega a cada una, se descubre y su misión s
 		ver("%s: su rescate no se ve antes de tiempo" % d.id, not d.has("rescate") or not j.rescate_visible(w.rescates.filter(func(r): return r.id == d.rescate)[0]))
 		ir(ent, d.giro + PI); var ok := await espera_charla(func(): return j.est.zonas_ocultas.has(d.id), 6.0); await seg(1.0); if j.modo == "charla": await foto("i11_descubre_" + d.id)
 		await saltar_charla(); ver("descubre " + d.id, ok and int(j._oculta(d.id).paso) >= 1, j._oculta(d.id))
+		if d.id == "pecio_sur": # misión en curso dentro de su capítulo, con su progreso y el botón Seguir
+			limpiar_ui(); j.abrir("Historia"); await seg(.3); var mc = j.panel.find_child("mision_" + d.id, true, false); ver("la misión en curso tiene botón Seguir", mc != null and j.panel.find_child("ruta_" + d.id, true, false) != null)
+			if mc: j.panel.find_children("*", "ScrollContainer", true, false)[0].ensure_control_visible(mc)
+			await seg(.2); await foto("i13_historia_mision_en_curso"); j.cerrar()
 		for bid in o.basura_ids:
 			var q: Dictionary = w.por_id[bid]; j.est.carga = 0
 			if not q.vivo: continue
