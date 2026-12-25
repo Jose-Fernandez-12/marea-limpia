@@ -5,6 +5,14 @@ const LIMITE := 255.0
 const HOYA := Vector2(58, 60)
 const ISLA := Vector2(-38, -28)
 const FARO := Vector2(128, -88)
+const ISLAS := [ # el archipiélago; las dos primeras tienen gente y tienda. alto: metros sobre el mar
+	{"id": "isla", "nombre": "Isla Coralina", "p": ISLA, "tipo": "loma", "r": 24.0, "alto": 5.05, "letra": "I", "color": "#5ed47b"},
+	{"id": "faro", "nombre": "Isla del Faro", "p": FARO, "tipo": "loma", "r": 24.0, "alto": 6.4, "letra": "F", "color": "#ffb3a6"},
+	{"id": "ceniza", "nombre": "Isla Ceniza", "p": Vector2(-176, 36), "tipo": "volcan", "r": 40.0, "alto": 21.0, "letra": "C", "color": "#b9a79a", "txt": "Un volcán dormido, de arena negra"},
+	{"id": "medialuna", "nombre": "Atolón Media Luna", "p": Vector2(-14, 110), "tipo": "atolon", "r": 30.0, "alto": 1.9, "letra": "M", "color": "#8be8dc", "txt": "Un anillo de coral con su laguna"},
+	{"id": "palmar", "nombre": "Isla Palmar", "p": Vector2(208, 14), "tipo": "selva", "r": 42.0, "alto": 11.0, "letra": "P", "color": "#3fae4e", "txt": "Selva, dos cerros y un templete antiguo"},
+	{"id": "colmillos", "nombre": "Los Colmillos", "p": Vector2(152, -168), "tipo": "farallones", "r": 34.0, "alto": 2.2, "letra": "L", "color": "#d9c39a", "txt": "Torres de roca y una puerta de piedra"},
+]
 const PATO := Vector2(-74, 58)
 const ARCADE := Vector2(-96, 146)
 
@@ -31,6 +39,22 @@ const BASURA := {
 	"silla_playa": {"nombre": "Silla de playa", "valor": 17, "peso": 3, "frec": 1, "esc": 1.0, "herramienta": "pinzas"},
 	"ancla_oxidada": {"nombre": "Ancla oxidada", "valor": 26, "peso": 4, "frec": 1, "esc": 1.05, "herramienta": "pinzas"},
 }
+# Cada tipo sale con varios modelos distintos: [modelo, tamaño, nombre propio si no es el del tipo]. El tipo decide valor y herramienta.
+const VARIANTES := {
+	"botella": [["botella", 1.15], ["botella", 1.0], ["garrafa", 1.1, "Galón de agua"], ["limpiador", 1.1, "Bote de cloro"], ["cloro", 1.05, "Limpiador de baño"]],
+	"lata": [["lata", 1.05], ["conserva", 1.6, "Latas de conserva"], ["aerosol", 1.1, "Lata de aerosol"], ["lata_aceite", 1.1, "Lata de aceite"]],
+	"bolsa": [["bolsa", 1.0], ["bolsa", .8], ["bolsa_negra", 1.05, "Bolsa de basura"]],
+	"botella_vidrio": [["botella_vidrio", 1.1], ["botella_vidrio", 1.25]],
+	"zapato": [["zapato", 1.1], ["bota", 1.15, "Bota de hule"]],
+	"caja_unicel": [["caja_unicel", 1.0], ["caja_carton", 1.1, "Caja de cartón"], ["caja_leche", 1.05, "Caja de reparto"], ["caja_rejas", 1.0, "Caja de rejas"]],
+	"bidon": [["bidon", 1.1], ["galon", 1.35, "Galón de químico"], ["bidon_metal", 1.1, "Lata de solvente"]],
+	"llanta": [["llanta", 1.1], ["llanta", 1.3], ["rin", 1.15, "Rin oxidado"]],
+	"barril_oxido": [["barril_oxido", 1.1], ["barril_azul", 1.15, "Tambo químico"], ["barril_marino", 1.1, "Barril de aceite"], ["tanque_gas", 1.2, "Tanque de gas"]],
+	"chancla": [["chancla", 1.15], ["pato_hule", 1.1, "Patito de hule"], ["chancla", 1.3]],
+	"boya_rota": [["boya_rota", 1.0], ["salvavidas", 1.1, "Salvavidas perdido"], ["chaleco", 1.0, "Chaleco perdido"]],
+	"silla_playa": [["silla_playa", 1.1], ["bote_basura", 1.0, "Bote de basura"]],
+}
+const HOJAS := ["coral_abanico", "pasto", "kelp", "alga", "red", "trampa_red", "ines", "bruno", "lia", "barrales", "isla_palma", "pasto_isla", "helecho", "arbusto", "platanillo"] # mallas con el dibujo recortado en la textura
 const SUPERFICIE := ["botella", "caja_unicel", "bolsa", "anillos", "botella", "vaso_cafe", "chancla", "boya_rota", "mascarilla"]
 const PLAYA := ["botella", "lata", "zapato", "anillos", "caja_unicel", "botella_vidrio", "chancla", "vaso_cafe", "mascarilla", "boya_rota", "celular_roto"]
 
@@ -43,7 +67,7 @@ const MEJORAS := {
 }
 # modelo: herramienta 3D que el buzo lleva en la mano derecha; anim: cómo la usa (clips del buzo moderno).
 const HERRAMIENTAS := {
-	"cepillo": {"nombre": "Cepillo de coral", "costo": 0, "txt": "Talla la mugre de los guardianes de piedra. Inés lo regala.", "donde": "isla", "modelo": "cepillo", "anim": "usar_cuchillo"},
+	"cepillo": {"nombre": "Cepillo de coral", "costo": 0, "txt": "Talla la mugre de los guardianes de piedra. Inés lo regala.", "donde": "isla", "modelo": "cepillo", "anim": "cepillar"},
 	"cuchillo": {"nombre": "Cuchillo corta-redes", "costo": 60, "txt": "Corta redes fantasma, libera animales y sabotea aparejos.", "donde": "isla", "modelo": "tool_cuchillo", "anim": "usar_cuchillo"},
 	"sonar": {"nombre": "Sonar marino", "costo": 85, "txt": "Un pulso que revela basura, animales, rescates y lugares escondidos.", "donde": "isla", "modelo": "tool_sonar", "anim": "usar_sonar"},
 	"pinzas": {"nombre": "Pinzas hidráulicas", "costo": 170, "txt": "Levanta barriles, anclas y baterías, y abre trampas pesadas.", "donde": "isla", "modelo": "tool_pinzas", "anim": "usar_pinzas"},
@@ -69,6 +93,11 @@ const ZONAS := [
 	# v0.4: zonas ocultas. Van al final para no mover los id de la basura guardada. extra: los 6 residuos de su historia.
 	{"id": "pecio_sur", "nombre": "Pecio «Estrella del Sur»", "c": Vector2(-85, -175), "r": 24.0, "basura": [16, 0, 0], "montones": 1, "valor": 2, "extra": 6, "oculta": "pecio_sur"},
 	{"id": "santuario", "nombre": "Santuario de la Marea", "c": Vector2(5, 178), "r": 24.0, "basura": [16, 0, 0], "montones": 1, "valor": 2, "extra": 6, "oculta": "santuario"},
+	# v0.5: el archipiélago
+	{"id": "ceniza", "nombre": "Isla Ceniza", "c": Vector2(-176, 36), "r": 42.0, "basura": [26, 10, 16], "montones": 2, "valor": 2},
+	{"id": "medialuna", "nombre": "Atolón Media Luna", "c": Vector2(-14, 110), "r": 34.0, "basura": [24, 10, 12], "montones": 1, "valor": 1},
+	{"id": "palmar", "nombre": "Isla Palmar", "c": Vector2(208, 14), "r": 42.0, "basura": [26, 12, 16], "montones": 2, "valor": 2},
+	{"id": "colmillos", "nombre": "Los Colmillos", "c": Vector2(152, -168), "r": 38.0, "basura": [28, 12, 6], "montones": 2, "valor": 2},
 ]
 # Boyas con canasta: descargan y sirven para viajar.
 const BOYAS := [
@@ -169,12 +198,12 @@ const MONUMENTOS := [
 	"salas": [
 		{"pista": "Tres notas. Usa las paredes a tu favor.", "f": ["###########", "#.##.#....#", "#.........#", "##........#", "#.*.#*...##", "#.###.##..#", "#.##..##.P#", "#...*###..#", "###########"]},
 		{"pista": "La bodega del barco, inundada. Cuatro notas.", "f": ["############", "####.##...##", "#.P..#...#.#", "#.....#..#.#", "###.#...#..#", "#.....#....#", "#........*.#", "##*....*..##", "#..*##.#...#", "############"]}]},
-	{"id": "medusa", "nombre": "Guardián Medusa", "nota": "la", "p": Vector2(64, 66), "giro": -2.4, "modelo": "medusa", "premio": 75, "tipo": "tubos",
+	{"id": "medusa", "nombre": "Guardián Medusa", "nota": "la", "p": Vector2(64, 66), "giro": -2.4, "modelo": "medusa", "premio": 75, "tipo": "espejos",
 	"recuerdo": "Luna tuvo una cría. La llamaron Lucero. Una red a la deriva los separó en la fosa, y desde entonces no cantó más.",
 	"vuelve": "La Hoya Azul se llenó de luces",
 	"salas": [
-		{"pista": "Más presión, más tuberías.", "an": 7, "al": 5, "e": 3, "s": 2, "ini": "3555559565593a3339559a5933eb3ce6939", "sol": "6aaaaac56aac35396c553aa939773373333"},
-		{"pista": "Sigue el agua desde la entrada: cada giro cuenta.", "an": 8, "al": 6, "e": 5, "s": 5, "ini": "956337bd693955c9366cc6c5665acc9aac99c3639c9aa53a", "sol": "6ac6c7773c39553333c693356c556c35539393c39335553a"}]},
+		{"pista": "Empuja los espejos: la luz tiene que tocar los dos cristales.", "f": ["#########", ">......##", "#..*.*..#", "#..#\\.\\.#", "##......#", "#.......#", "#..P...##", "#########"]},
+		{"pista": "El rayo dobla en cada espejo. Mira de qué lado está inclinado.", "f": ["#########", "#...#...#", "#..*.#..#", "#..*.\\..#", "##\\..#..#", "#....#..#", "#...P...#", "#######^#"]}]},
 	{"id": "ballena", "nombre": "Guardiana Ballena", "nota": "si", "p": Vector2(154, 167), "giro": -2.5, "modelo": "ballena", "premio": 150, "tipo": "barriles",
 	"recuerdo": "La última nota no estaba en la piedra. La tenía Lucero.",
 	"vuelve": "Luna volvió",
@@ -182,8 +211,8 @@ const MONUMENTOS := [
 		{"pista": "Dos barriles y una boya.", "f": ["#########", "#.b....o#", "#.......#", "#.......#", "#.B.P...#", "#.#...###", "#.#.....#", "#...#...#", "#.......#", "#.B..x.x#", "#########"]},
 		{"pista": "El último sello. Tú también puedes sostener un barril.", "f": ["#########", "#o.bo...#", "###.P####", "#.....b.#", "#...B...#", "#...#...#", "#.....###", "#....####", "#..####.#", "#..B..xx#", "#########"]}]},
 ]
-const MAQUINITA := {"id": "arcade", "nombre": "MAREA 1987", "tipo": "corriente", "premio": 60, "salas": [
-	{"pista": "Una maquinita hundida con un crédito adentro. Junta las cinco notas.", "f": ["###########", "#*....#...#", "#.#.*...#*#", "#........##", "##........#", "#..**..#..#", "#P........#", "#....#....#", "###########"]}]}
+const MAQUINITA := {"id": "arcade", "nombre": "MAREA 1987", "tipo": "arcade", "premio": 60, "salas": [
+	{"pista": "Junta basura y perlas. Esquiva medusas y anzuelos."}]}
 
 # ---------- Historia ----------
 const GENTE := {
@@ -313,7 +342,7 @@ const OCULTAS := [
 		{"t": "Cap. 3. Redención en el arrecife", "meta": "", "dialogo": [["nilo", "Sin redes, la Estrella del Sur ya es un arrecife: hay peces entrando y saliendo por las ventanas."], ["barrales", "Mi primer barco... Lo perdí en esa tormenta y me fui sin cortar nada. Gracias por hacerlo tú."]]}],
 	"leer": [["nilo", "«Tormenta del 14 de octubre. El timón cedió y las redes se soltaron sobre el arrecife.»"], ["nilo", "«Si alguien encuentra la Estrella del Sur, que corte nuestras redes antes de que el mar pague por nuestra tormenta. —Capitán J. Barrales»"], ["nilo", "¿J. Barrales? ¿Julián?"]]},
 	{"id": "santuario", "nombre": "Santuario de la Marea", "titulo": "La Promesa de la Marea", "cap": 1, "zona": "santuario",
-	"modelo": "ruinas_arco", "p": Vector2(5, 178), "giro": -3.113, "int": Vector3(0, 2.55, 0), "choques": [[-4.8, 3.0, -3.8, 1.2], [4.8, 3.0, -3.8, 1.2]], "brillo": .22,
+	"modelo": "ruinas_arco", "p": Vector2(5, 178), "giro": -3.113, "int": Vector3(0, 2.55, 0), "choques": [[-3.1, 3.0, -3.8, .8], [3.1, 3.0, -3.8, .8], [4.6, 3.0, -1.0, .8]], "brillo": .22,
 	"basura": [["barril_oxido", Vector3(0, 0, 7.6)], ["bateria", Vector3(-3.6, 0, 6.8)], ["ancla_oxidada", Vector3(3.6, 0, 6.8)], ["celular_roto", Vector3(-7.6, 0, 1.8)], ["botella_vidrio", Vector3(7.6, 0, 1.8)], ["mascarilla", Vector3(0, 0, -7.8)]],
 	"premio": [80, 180], "eco": true,
 	"pista": "Inés cuenta que al norte, mar adentro, la isla le hizo una promesa al mar sobre piedras talladas.",
@@ -336,6 +365,29 @@ const MENSAJES := [
 	{"p": Vector2(104, 160), "txt": "«Aquí el sonido tarda en volver. A veces lo que vuelve no es mi voz. —Expedición Fosa, 1994»"},
 ]
 
+const CARRERAS := [ # aros: [x, z, metros sobre el fondo] o profundidad fija si es negativa. El primero es la salida
+	{"id": "arrecife", "nombre": "Vuelta al arrecife", "hondo": 20, "aros": [[8, -14, 5.0], [16, -22, 4.0], [27, -26, 5.0], [30, -40, 4.0], [43, -49, 5.5], [57, -44, 4.5], [61, -30, 5.0], [48, -19, 4.5], [34, -14, 6.0], [20, -10, 5.0]]},
+	{"id": "atolon", "nombre": "Laguna y arrecife", "hondo": 20, "aros": [[16, 78, 5.0], [8, 84, -4.0], [-14, 76, -4.5], [-40, 84, -5.0], [-52, 104, -6.0], [-50, 126, -5.0], [-34, 144, -5.0], [-10, 150, -6.0], [16, 140, -5.0], [26, 118, -5.0], [24, 96, -5.0]]},
+	{"id": "colmillos", "nombre": "Entre los Colmillos", "hondo": 20, "aros": [[110, -160, -6.0], [122, -166, -5.0], [134, -170, -5.0], [145, -180, -5.0], [152, -168, -4.5], [159, -156, -5.0], [169, -146, -6.0], [187, -146, -6.0], [193, -161, -6.0], [184, -176, -6.0], [180, -193, -6.0], [165, -203, -6.0], [148, -199, -5.0]]},
+	{"id": "abismo", "nombre": "Descenso a la Hoya Azul", "hondo": 45, "aros": [[40, 44, 5.0], [50, 52, -14.0], [62, 54, -19.0], [65, 63, -24.0], [58, 69, -29.0], [50, 62, -34.0], [57, 54, -30.0], [64, 60, -23.0], [57, 66, -16.0], [48, 58, -9.0], [40, 46, -7.0]]},
+]
+const CAMPANARIO := {"p": Vector2(-96, -8), "giro": 1.2, "esc": 1.5, "premio": 140, "melodias": [[0, 2, 4], [4, 2, 3, 0], [0, 1, 4, 2, 3], [2, 4, 3, 1, 0, 2]],
+	"txt": "Las cinco campanas tocan la canción que Luna cantaba al llegar."}
+const ALTAR := {"id": "altar", "nombre": "Altar de los Espejos", "p": Vector2(186, -52), "giro": -1.9, "tipo": "espejos", "premio": 160, "txt": "La luz del altar vuelve a tocar el agua", "salas": [
+		{"pista": "La lámpara del altar todavía alumbra. Lleva su luz a los tres cristales.", "f": ["##########", "#.....*..#", "#../..*..#", "#..P.....<", "##...../.#", "#.\\.*....#", "#........#", "##########"]},
+		{"pista": "Un espejo pegado a la pared ya no se puede jalar. Piensa antes de empujar.", "f": ["#v#######", "#..*....#", "#..P...*#", "#...\\..*#", "#.#.....#", "#..\\....#", "##......#", "#########"]},
+		{"pista": "Tres cristales, dos espejos.", "f": ["#########", "#....#..#", ">.P.....#", "#...*..##", "#../..\\.#", "#.**....#", "#..#..#.#", "#########"]},
+		{"pista": "El último sello del altar.", "f": ["#######v#", "#..#....#", "#...*...#", "#.......#", "#./..#.P#", "#..#..\\.#", "###...*.#", "#########"]}]}
+const ESTATUAS := [ # el pueblo antiguo esculpió a los animales que cuidaba: [modelo, x, z, giro, escala]
+	["estatua_tiburon", 14, -136, 2.4, 1.3], ["estatua_tiburon", 62, -176, -.8, 1.1], ["estatua_ballena", -150, -44, 1.0, 1.0], ["busto", 100, 108, -2.2, 1.3], ["estatua_raya", -44, 44, 1.6, 1.1], ["busto", -88, 96, .6, 1.1], ["estatua_raya", 172, -44, -1.4, 1.0], ["estatua_raya", 198, -58, -2.4, 1.0]]
+const COFRES := [ # escondidos en las islas y cuevas: premian explorar. alto: metros sobre el suelo
+	{"id": "crater", "p": Vector2(-176, 36), "giro": .6, "premio": 120, "txt": "En el fondo del cráter: «Quien sube hasta aquí ve todo el mar de una mirada.»"},
+	{"id": "templete", "p": Vector2(203.5, 21), "giro": 2.4, "premio": 120, "txt": "Los mapas del templete marcan seis islas. Alguien las cuidó a todas."},
+	{"id": "laguna", "p": Vector2(-15, 111), "giro": 1.2, "premio": 90, "txt": "En la laguna: conchas, una brújula y monedas de otro siglo."},
+	{"id": "colmillo", "p": Vector2(147, -163), "giro": -.8, "premio": 90, "txt": "Bajo la puerta de piedra: el botín de un pirata muy desordenado."},
+	{"id": "capitan", "p": Vector2(-119, 131), "giro": 2.0, "premio": 100, "txt": "El cofre del capitán de La Esperanza. Adentro, su catalejo y su paga."},
+	{"id": "gruta", "p": Vector2(127, 44), "giro": 3.1, "premio": 110, "txt": "Al fondo de la gruta, entre cristales: ofrendas para los guardianes."},
+]
 const RETOS := [
 	{"id": "limpia_20", "nombre": "Primera marea", "desc": "Recoge 20 piezas de basura", "meta": 20, "tipo": "basura", "premio": 35},
 	{"id": "limpia_150", "nombre": "Marea alta", "desc": "Recoge 150 piezas de basura", "meta": 150, "tipo": "basura", "premio": 120},
@@ -355,6 +407,15 @@ const RETOS := [
 	{"id": "mensajes_8", "nombre": "Cartero del mar", "desc": "Lee los 8 mensajes en botella", "meta": 8, "tipo": "mensajes", "premio": 150},
 	{"id": "guinos", "nombre": "¿Eso era un pato?", "desc": "Encuentra 2 cosas que no deberían estar aquí", "meta": 2, "tipo": "guinos", "premio": 80},
 	{"id": "zona_oculta_1", "nombre": "Explorador secreto", "desc": "Descubre tu primera zona oculta", "meta": 1, "tipo": "zonas_ocultas", "premio": 50},
+	{"id": "aros_1", "nombre": "Buzo veloz", "desc": "Gana una medalla en una carrera de aros", "meta": 1, "tipo": "carreras", "premio": 40},
+	{"id": "aros_4", "nombre": "Señor de los aros", "desc": "Consigue medalla en las 4 carreras de aros", "meta": 4, "tipo": "carreras", "premio": 160},
+	{"id": "oros_4", "nombre": "Todo en oro", "desc": "Consigue oro en las 4 carreras", "meta": 4, "tipo": "oros", "premio": 260},
+	{"id": "campanas_1", "nombre": "Campanero", "desc": "Repite la melodía completa en el campanario hundido", "meta": 1, "tipo": "campanas", "premio": 60},
+	{"id": "espejos_1", "nombre": "Portador de luz", "desc": "Resuelve el Altar de los Espejos", "meta": 1, "tipo": "altar", "premio": 60},
+	{"id": "marea_1987", "nombre": "Récord mundial", "desc": "Junta 60 puntos seguidos en MAREA 1987", "meta": 60, "tipo": "record", "premio": 120},
+	{"id": "islas_3", "nombre": "Isleño", "desc": "Pisa 3 islas del archipiélago", "meta": 3, "tipo": "islas", "premio": 60},
+	{"id": "islas_6", "nombre": "Archipiélago", "desc": "Pisa las 6 islas del mapa", "meta": 6, "tipo": "islas", "premio": 180},
+	{"id": "cofres_6", "nombre": "Cazatesoros", "desc": "Abre los 6 cofres escondidos", "meta": 6, "tipo": "cofres", "premio": 200},
 	{"id": "historias_3", "nombre": "Guardián de las leyendas", "desc": "Completa las 3 misiones de las zonas ocultas", "meta": 3, "tipo": "historias", "premio": 180},
 ]
 static func de(lista: Array, id: String) -> Dictionary:

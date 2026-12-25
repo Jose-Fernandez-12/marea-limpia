@@ -80,3 +80,36 @@ static func con_agua(n: Dictionary, g: Array) -> Dictionary: # casillas a las qu
 	return v
 static func tubos_listos(n: Dictionary, g: Array) -> bool:
 	return con_agua(n, g).has(Vector2i(n.an - 1, n.s)) and g[n.s * n.an + n.an - 1] & 2 != 0
+
+# ---------- Espejos: se empujan (visto desde arriba, nada cae) hasta que el rayo toque todos los cristales ----------
+static func leer_espejos(filas: Array) -> Dictionary:
+	var n := {"an": filas[0].length(), "al": filas.size(), "muros": {}, "cristales": [], "objs": [], "buzo": Vector2i.ZERO, "faro": Vector2i.ZERO, "dir": Vector2i.RIGHT}
+	for y in filas.size():
+		for x in filas[y].length():
+			var p := Vector2i(x, y); var c: String = filas[y][x]
+			match c:
+				"#": n.muros[p] = true
+				"*": n.cristales.append(p)
+				"/", "\\": n.objs.append({"p": p, "t": c})
+				"P": n.buzo = p
+				">", "<", "^", "v": n.faro = p; n.muros[p] = true; n.dir = {">": Vector2i.RIGHT, "<": Vector2i.LEFT, "^": Vector2i.UP, "v": Vector2i.DOWN}[c]
+	return n
+static func rayo(n: Dictionary, objs: Array) -> Array: # camino de la luz: [casilla, dirección de salida]
+	var r := []; var p: Vector2i = n.faro; var d: Vector2i = n.dir
+	for _i in 200:
+		p += d
+		if muro(n, p): break
+		var i := en(objs, p)
+		if i >= 0: d = Vector2i(-d.y, -d.x) if objs[i].t == "/" else Vector2i(d.y, d.x)
+		r.append([p, d])
+	return r
+static func empujar(n: Dictionary, est: Dictionary, d: Vector2i) -> Dictionary:
+	var q: Vector2i = est.buzo + d
+	if muro(n, q) or n.cristales.has(q): return {}
+	var objs: Array = est.objs.duplicate(true); var i := en(objs, q)
+	if i >= 0:
+		if muro(n, q + d) or n.cristales.has(q + d) or en(objs, q + d) >= 0: return {}
+		objs[i].p = q + d
+	return {"buzo": q, "objs": objs, "empuje": i >= 0}
+static func encendidos(n: Dictionary, objs: Array) -> Array:
+	var luz := rayo(n, objs).map(func(q): return q[0]); return n.cristales.filter(func(c): return luz.has(c))

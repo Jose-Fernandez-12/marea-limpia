@@ -35,6 +35,8 @@ var mensajes: Array = []
 var criaturas: Array = []
 var rescates: Array = []
 var ocultas := {} # zonas ocultas: id -> {d, nodo, malla, p, p_int, halo, part, peces, basura_ids, luz}
+var luces_cueva: Array = []; var mats_dentro: Array = []
+var mats_arena: Array = [] # fondo y paredes: reciben el resplandor de cristales y tragaluces
 var mats_cueva := {} # cristales de cada cueva: se encienden más al completar la Cueva de Cristal
 var choques: Array = [] # [centro, radio]
 var cardumen: Array = []
@@ -46,6 +48,8 @@ var barco: Node3D
 var muelles := {}
 var isla_muelle_pos: Vector3
 var faro_muelle_pos: Vector3
+var islas_muelle := {}
+var cofres: Array = [] # {id, d, n, p}
 var pato_pos: Vector3
 var domo: MeshInstance3D
 var superficie: MeshInstance3D
@@ -73,12 +77,32 @@ func _init() -> void:
 		for r in q.roca: q.radio = maxf(q.radio, Vector2(r[0], r[2]).length() + maxf(r[3], r[5]))
 
 # ---------- Relieve ----------
-func _isla_en(hh: float, x: float, z: float, c: Vector2, alto: float) -> float:
-	var di := Vector2(x, z).distance_to(c)
-	if di > 36.0: return hh
-	var ang := atan2(z - c.y, x - c.x)
-	var d_org := di + sin(ang * 2.0 - 0.8) * 1.2 + cos(ang * 3.0 + 0.5) * 0.8
-	return lerpf(hh, -2.2 + alto * smoothstep(23.5, 0.0, d_org) + ruido.get_noise_2d(x * 2.2, z * 2.2) * 0.18, smoothstep(34.0, 15.5, d_org))
+func _isla_en(hh: float, x: float, z: float, q: Dictionary) -> float:
+	var v := Vector2(x, z) - (q.p as Vector2); var di := v.length(); var r: float = q.r
+	if di > r * 1.55: return hh
+	var ang := atan2(v.y, v.x); var n1 := ruido.get_noise_2d(x * 2.2, z * 2.2); var n2 := ruido.get_noise_2d(x * .9 + 300.0, z * .9)
+	match q.tipo:
+		"loma": # las islas con gente: loma suave con calas; del lado del muelle no cambia
+			var muelle := smoothstep(.2, .75, v.normalized().dot(-(q.p as Vector2).normalized()))
+			var d := di + sin(ang * 2.0 - 0.8) * 1.2 + cos(ang * 3.0 + 0.5) * 0.8 + n2 * 4.0 * (1.0 - muelle)
+			var y: float = -2.2 + q.alto * smoothstep(23.5, 0.0, d) + n1 * .18 + n1 * .55 * smoothstep(15.0, 9.0, d) * smoothstep(4.5, 8.0, di)
+			return lerpf(hh, y, smoothstep(34.0, 15.5, d))
+		"volcan":
+			var d := di + sin(ang * 3.0 + 1.0) * 2.2 + cos(ang * 5.0) * 1.1 + n2 * 5.0; var falda := clampf(1.0 - d / (r * .58), 0.0, 1.0)
+			var y: float = -2.6 + 3.9 * smoothstep(r * .80, r * .54, d) + n1 * .25 + q.alto * pow(falda, 1.32) - (.5 + .5 * sin(ang * 13.0 + n2 * 9.0)) * 1.5 * sin(falda * PI) # barrancos
+			y = lerpf(y, q.alto * .52 + n1 * .12, smoothstep(8.4, 4.2, di + n1 * 1.0))
+			return lerpf(hh, y, smoothstep(r * 1.5, r * .72, d))
+		"selva":
+			var d := di + sin(ang * 2.0 + 2.2) * 3.4 + cos(ang * 3.0) * 1.8 + n2 * 5.5; var a := v - Vector2(-5, 7); var b := v - Vector2(9, -7)
+			var y: float = -2.4 + 3.9 * smoothstep(r * .78, r * .50, d) + n1 * .35 + q.alto * .92 * exp(-a.length_squared() / 95.0) + q.alto * .55 * exp(-b.length_squared() / 70.0)
+			if a.length() < 6.2: y = lerpf(y, q.alto * .86 + 1.2, smoothstep(6.2, 4.4, a.length())) # explanada del templete
+			return lerpf(hh, y, smoothstep(r * 1.5, r * .72, d))
+		"atolon":
+			var d := di + n2 * 2.4 + sin(ang * 4.0) * .8; var cresta: float = -1.5 + (q.alto + 1.5) * smoothstep(-.15, .55, sin(ang * 1.5 + .9) * .8 + sin(ang * 4.0) * .35)
+			var y := lerpf(cresta, -4.6 + n1 * .5, smoothstep(17.5, 11.5, d)) if d < 20.0 else cresta
+			return lerpf(hh, y, smoothstep(37.0, 23.5, d)) + n1 * .12
+	var d := di + n2 * 6.0; var y := lerpf(hh, -8.5 + n1 * 1.2 + n2 * 2.0, smoothstep(r * 1.5, r * .6, d)) # farallones: bajío con una playita
+	return lerpf(y, q.alto + n1 * .3, smoothstep(9.5, 3.5, Vector2(v.x + 6.5, (v.y - 7.0) * 1.35).length() + n1))
 func altura_exacta(x: float, z: float) -> float:
 	var p := Vector2(x, z)
 	var r1 := ruido.get_noise_2d(x, z); var r2 := ruido.get_noise_2d(x * 3.7 + 90.0, z * 3.7)
@@ -89,8 +113,8 @@ func altura_exacta(x: float, z: float) -> float:
 	for q in cuevas: # el piso de una cueva es casi plano
 		hh = lerpf(hh, q.piso + r2 * .22, smoothstep(q.radio * 1.35, q.radio * .92, p.distance_to(q.c2)))
 	hh += 14.0 * smoothstep(236.0, 288.0, p.length())
-	hh = _isla_en(hh, x, z, Datos.ISLA, 5.05)
-	return _isla_en(hh, x, z, Datos.FARO, 6.4)
+	for q in Datos.ISLAS: hh = _isla_en(hh, x, z, q)
+	return hh
 func _alturas() -> void:
 	if ResourceLoader.exists(ALTURAS):
 		var im: Image = load(ALTURAS)
@@ -211,12 +235,14 @@ func material(m: MeshInstance3D, relieve := false) -> ShaderMaterial:
 	var o: BaseMaterial3D = m.mesh.surface_get_material(0) if m.mesh and m.mesh.get_surface_count() > 0 else null
 	var con_n: bool = relieve and o != null and o.normal_texture != null
 	var s := ShaderMaterial.new()
-	s.shader = load("res://shaders/cuerpo_relieve.gdshader" if con_n else "res://shaders/cuerpo.gdshader")
+	s.shader = load("res://shaders/cuerpo_hoja.gdshader" if con_n and Datos.HOJAS.has(m.name.get_slice("_alto", 0)) else "res://shaders/cuerpo_relieve.gdshader" if con_n else "res://shaders/cuerpo.gdshader")
 	s.set_shader_parameter("albedo", o.albedo_texture if o and o.albedo_texture else _blanca())
 	s.set_shader_parameter("caustica", caustica)
 	s.set_shader_parameter("vida", tex_vida)
 	s.set_shader_parameter("rugoso", o.roughness if o else 0.6)
-	if con_n: s.set_shader_parameter("relieve", o.normal_texture)
+	if con_n:
+		s.set_shader_parameter("relieve", o.normal_texture); var t: Texture2D = o.roughness_texture if o.roughness_texture else o.metallic_texture
+		if t: s.set_shader_parameter("orm", t); s.set_shader_parameter("con_orm", 1.0)
 	return s
 func variante(n: String, p: Dictionary) -> ShaderMaterial:
 	var s: ShaderMaterial = malla(n)[1].duplicate()
@@ -296,7 +322,7 @@ func construir() -> void:
 	await _relieve()
 	_agua(); _construcciones()
 	await _parte(.34, "Amarrando el barco")
-	_guardianes(); _cuevas_deco(); _ocultas()
+	_guardianes(); _escenarios(); _cuevas_deco(); _ocultas(); _adornos()
 	await _parte(.44, "Despertando a los guardianes")
 	await _jardines()
 	_basura()
@@ -309,17 +335,19 @@ func _parte(p: float, x: String) -> void:
 	avance.emit(p, x)
 	await get_tree().process_frame
 
+const SUELOS := {"arena": "suelo_arena", "relieve": "suelo_arena_normal", "coral": "suelo_coral", "coral_n": "suelo_coral_normal", "roca": "suelo_roca", "roca_n": "suelo_roca_normal"}
 func _mat_arena(cueva := 0.0, tinte := Color.WHITE) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/arena.gdshader")
-	for k in ["arena", "caustica"]: mat.set_shader_parameter(k, load("res://texturas/%s.png" % k))
-	mat.set_shader_parameter("relieve", load("res://texturas/arena_normal.png"))
+	mat.set_shader_parameter("caustica", caustica)
+	for k in SUELOS: mat.set_shader_parameter(k, load("res://texturas/%s.jpg" % SUELOS[k]))
 	mat.set_shader_parameter("vida", tex_vida); mat.set_shader_parameter("lado", Datos.LADO)
 	mat.set_shader_parameter("cueva", cueva); mat.set_shader_parameter("tinte", tinte)
+	var vo: Dictionary = Datos.de(Datos.ISLAS, "ceniza"); mat.set_shader_parameter("volcan", Vector4(vo.p.x, vo.p.y, vo.r, vo.alto))
 	mat.set_shader_parameter("cuevas", cuevas.map(func(q): return Vector4(q.c[0], q.c[1], q.radio * .8, q.piso)))
 	return mat
 func _relieve() -> void:
-	var mat := _mat_arena(); var n := 32; var nc := (N - 1) / n; var ini := -Datos.LADO * .5
+	var mat := _mat_arena(); mats_arena.append(mat); var n := 32; var nc := (N - 1) / n; var ini := -Datos.LADO * .5
 	for cj in nc:
 		for ci in nc:
 			var v := PackedVector3Array(); var no := PackedVector3Array(); var ix := PackedInt32Array()
@@ -340,7 +368,7 @@ func _relieve() -> void:
 			var o := MeshInstance3D.new(); o.mesh = m; o.material_override = mat; o.visibility_range_end = 215.0; add_child(o)
 		await _parte(.04 + .26 * (cj + 1.0) / nc, "Midiendo el fondo del mar")
 	for q in cuevas:
-		var o := pieza("cueva_" + q.id, q.o, 0, 1.0, _mat_arena(1.0, {"cristales": Color("#9fb4d6"), "manaties": Color("#b9b58e"), "luna": Color("#8a90c4")}[q.id]))
+		var o := pieza("cueva_" + q.id, q.o, 0, 1.0, _mat_arena(1.0, {"cristales": Color("#b4c4de"), "manaties": Color("#cbc7a4"), "luna": Color("#a2a8d4")}[q.id])); mats_arena.append(o.material_override)
 		o.visibility_range_end = 150.0
 
 func mat_agua(tipo: int, p := {}) -> ShaderMaterial:
@@ -348,13 +376,17 @@ func mat_agua(tipo: int, p := {}) -> ShaderMaterial:
 	s.set_shader_parameter("vida", tex_vida); s.set_shader_parameter("lado", Datos.LADO)
 	for k in p: s.set_shader_parameter(k, p[k])
 	return s
+func _tex_fondo() -> Texture2D: # cuánta agua hay en cada punto, para que el bajío sea turquesa y la orilla tenga espuma
+	var b := PackedByteArray(); b.resize(N * N)
+	for i in N * N: b[i] = clampi(int(-h[i] / 24.0 * 255.0), 0, 255)
+	return ImageTexture.create_from_image(Image.create_from_data(N, N, false, Image.FORMAT_L8, b))
 func _agua() -> void:
 	domo = MeshInstance3D.new()
 	var e := SphereMesh.new(); e.radius = 220; e.height = 440; e.radial_segments = 24; e.rings = 16
 	domo.mesh = e; domo.material_override = mat_agua(0); domo.material_override.render_priority = -100; domo.extra_cull_margin = 1000; add_child(domo)
 	superficie = MeshInstance3D.new()
 	var p := PlaneMesh.new(); p.size = Vector2(360, 360); p.subdivide_width = 48; p.subdivide_depth = 48
-	superficie.mesh = p; superficie.material_override = mat_agua(1); superficie.material_override.render_priority = -50; add_child(superficie)
+	superficie.mesh = p; superficie.material_override = mat_agua(1, {"olas": load("res://texturas/olas.png"), "fondo": _tex_fondo()}); superficie.material_override.render_priority = -50; add_child(superficie)
 	for i in 8:
 		var q := QuadMesh.new(); q.size = Vector2(3.5 + i % 3 * 2.5, 40)
 		var m := MeshInstance3D.new(); m.mesh = q; m.material_override = mat_agua(2, {"fase": i * 1.7}); m.set_meta("a", i * 2.4); m.set_meta("d", 11.0 + i % 4 * 7.0); add_child(m); rayos.append(m)
@@ -372,6 +404,7 @@ func _agua() -> void:
 
 func _muelle(isla: Vector2, k: String) -> Vector3:
 	var dir := (Vector2.ZERO - isla).normalized(); var mp := isla + dir * 14.5
+	while altura(mp.x, mp.y) > -1.15 and mp.distance_to(isla) < 60.0: mp += dir * .5 # hasta donde empieza el agua
 	var n := Node3D.new(); n.position = Vector3(mp.x, 0, mp.y); n.rotation.y = atan2(dir.x, dir.y); add_child(n)
 	pieza("muelle", Vector3.ZERO, 0, 1.0, variante("muelle", {"usa_vida": 0.0})).reparent(n, false); muelles[k] = n
 	return Vector3(mp.x, .65, mp.y)
@@ -409,15 +442,140 @@ func _construcciones() -> void:
 	for d in Datos.BOYAS:
 		var n := pieza("boya", Vector3(d.p.x, 0, d.p.y), 0, 1.0, mb); n.visibility_range_end = 170.0
 		boyas.append({"id": d.id, "d": d, "n": n, "p": Vector3(d.p.x, -2.4, d.p.y)})
+	_islas_deco()
 	estaciones = [{"id": "barco", "nombre": "Tu barco", "p": Vector3(0, -3, 0), "llegada": Vector3(0, -3.5, 7)}, {"id": "isla", "nombre": "Isla Coralina", "p": isla_muelle_pos, "llegada": _frente_muelle(Datos.ISLA)}, {"id": "faro", "nombre": "Isla del Faro", "p": faro_muelle_pos, "llegada": _frente_muelle(Datos.FARO)}]
+	for k in islas_muelle: var o: Dictionary = Datos.de(Datos.ISLAS, k); estaciones.append({"id": k, "nombre": o.nombre, "p": islas_muelle[k], "llegada": _frente_muelle(o.p)})
 	for b in boyas: estaciones.append({"id": b.id, "nombre": b.d.nombre, "p": b.p, "llegada": b.p + Vector3(3.2, -1.5, 3.2)})
 	var pp := suelo(Datos.PATO.x, Datos.PATO.y, -.25)
 	pieza("pato", pp, 2.3, 1.0, variante("pato", limpio)); pato_pos = pp + Vector3(0, 2.4, 0); chocar(pp + Vector3(0, 2, 0), 2.2)
 	var ap := suelo(Datos.ARCADE.x, Datos.ARCADE.y, -.1)
 	pieza("arcade", ap, -.8, 1.3, variante("arcade", {"usa_vida": 0.0, "brillo": .3})); arcade_pos = ap + Vector3(0, 1.4, 0); chocar(ap + Vector3(0, 1.2, 0), .9)
+# ---------- Islas: plantas, rocas, farallones y lo que hay en cada una ----------
+func _siembra(n: String, q: Dictionary, cuantas: int, r0: float, r1: float, y0: float, y1: float, e0: float, e1: float, mat: Material, sep: float, usados: Array, lejos := 90.0, choca := 0.0) -> void:
+	var tr := []
+	for i in cuantas * 14:
+		if tr.size() >= cuantas: break
+		var p: Vector2 = q.p + Vector2.from_angle(azar.randf() * TAU) * lerpf(r0, r1, sqrt(azar.randf())); var y := altura(p.x, p.y)
+		if y < y0 or y > y1 or normal(p.x, p.y).y < .72: continue
+		if sep > 0.0 and usados.any(func(o): return Vector2(o.x, o.y).distance_to(p) < sep + o.z): continue
+		if choques_cerca(Vector3(p.x, y + 1.0, p.y)).any(func(o): return Vector2(o[0].x - p.x, o[0].z - p.y).length() < o[1] + .5 and absf(o[0].y - y) < o[1] + 2.0): continue
+		var e := azar.randf_range(e0, e1); tr.append(_tr(p.x, p.y, e, e, .04, .07))
+		if n == "isla_palma": tr[-1].origin.y -= .15 + 1.1 * sqrt(1.0 - normal(p.x, p.y).y) * e # en la ladera el pie queda enterrado, no al aire
+		if sep > 0.0: usados.append(Vector3(p.x, p.y, sep * .5))
+		if choca > 0.0: chocar(suelo(p.x, p.y, 1.1), choca)
+	grupo(n, tr, mat, lejos)
+func _islas_deco() -> void:
+	var viva := {"usa_vida": 0.0}; var palma := variante("isla_palma", {"usa_vida": 0.0, "vaiven": .025}); var hoja := func(n: String, v: float): return variante(n, {"usa_vida": 0.0, "vaiven": v})
+	var pas: ShaderMaterial = hoja.call("pasto_isla", .10); var hel: ShaderMaterial = hoja.call("helecho", .04); var arb: ShaderMaterial = hoja.call("arbusto", .03); var pla: ShaderMaterial = hoja.call("platanillo", .04)
+	for q in Datos.ISLAS:
+		azar.seed = hash("deco" + q.id); var c: Vector2 = q.p; var r: float = q.r; var u := [] # u: lugares ya ocupados (x, z, radio)
+		for g in Datos.COFRES: u.append(Vector3(g.p.x, g.p.y, 1.6))
+		for g in _lugares_gente().values(): # nadie queda detrás de una mata
+			for k in 4: u.append(Vector3(g[0].x + sin(g[1]) * k * 1.1, g[0].y + cos(g[1]) * k * 1.1, 1.7))
+		match q.tipo:
+			"loma":
+				var frente := (Vector2.ZERO - c).normalized()
+				for i in 9: u.append(Vector3(c.x + frente.x * i * 1.9, c.y + frente.y * i * 1.9, 1.9)) # vereda al muelle
+				for g in [Vector2(-3.4, 2.4), Vector2(-9.0, 5.0), Vector2(2.0, 2.2)]: u.append(Vector3(c.x + g.x, c.y + g.y, 1.8))
+				_siembra("isla_palma", q, 5, 6.5, 13.0, .6, 9.0, .8, 1.15, palma, 2.6, u, 170.0, .5); _siembra("arbusto", q, 12, 4.0, 13.5, .9, 9.0, .7, 1.25, arb, .8, u); _siembra("platanillo", q, 9, 3.5, 12.0, 1.1, 9.0, .8, 1.3, pla, .7, u)
+				_siembra("helecho", q, 16, 2.5, 12.0, 1.2, 9.0, .7, 1.2, hel, .5, u, 60.0); _siembra("pasto_isla", q, 150, 1.5, 13.0, 1.15, 9.0, .6, 1.15, pas, 0.0, u, 46.0); _siembra("tronco", q, 2, 11.0, 14.5, .25, 1.4, .5, .8, variante("tronco", viva), 2.0, u)
+			"volcan":
+				var bas := variante("basalto", viva); var gr := []
+				for i in 9:
+					var a := i * .74 + .3; var p := c + Vector2.from_angle(a) * (r * (.62 + .10 * sin(i * 2.3))); var e := azar.randf_range(.75, 1.35); var y := altura(p.x, p.y); gr.append(Transform3D(Basis(Vector3.UP, azar.randf() * TAU).scaled(Vector3(e, e * azar.randf_range(.8, 1.5), e)), Vector3(p.x, y - .3, p.y))); chocar(Vector3(p.x, y + 1.6, p.y), 3.9 * e)
+				grupo("basalto", gr, bas, 190.0)
+				var neg := variante("roca_b", {"usa_vida": 0.0, "matiz": Color(.34, .32, .32)}); _siembra("roca_b", q, 26, 6.0, r * .74, -1.0, 24.0, .7, 2.1, neg, 1.4, u, 120.0); _siembra("pasto_isla", q, 70, r * .30, r * .55, 1.3, 8.0, .7, 1.2, pas, 0.0, u, 46.0); _siembra("arbusto", q, 9, r * .34, r * .56, 1.1, 6.0, .7, 1.1, arb, 1.2, u); _siembra("isla_palma", q, 6, r * .44, r * .60, .7, 3.0, .8, 1.1, palma, 3.0, u, 170.0, .5); _siembra("tronco", q, 3, r * .5, r * .66, .2, 1.6, .5, .9, variante("tronco", viva), 2.0, u)
+				for i in 3: # fumarolas del cráter
+					var h_ := CPUParticles3D.new(); h_.amount = 14; h_.lifetime = 7.0; h_.preprocess = 7.0; h_.direction = Vector3.UP; h_.spread = 14.0; h_.gravity = Vector3(.25, .22, .1); h_.initial_velocity_min = .7; h_.initial_velocity_max = 1.4; h_.scale_amount_min = 1.4; h_.scale_amount_max = 3.2
+					var qm := QuadMesh.new(); qm.size = Vector2(2.2, 2.2); var mt := StandardMaterial3D.new(); mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mt.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES; mt.vertex_color_use_as_albedo = true; mt.disable_fog = true
+					var gt := GradientTexture2D.new(); gt.fill = GradientTexture2D.FILL_RADIAL; gt.fill_from = Vector2(.5, .5); gt.fill_to = Vector2(1.0, .5); var gg := Gradient.new(); gg.set_color(0, Color(.93, .93, .92, .30)); gg.set_color(1, Color(.93, .93, .92, 0)); gt.gradient = gg; mt.albedo_texture = gt; qm.material = mt; h_.mesh = qm
+					var cr := Gradient.new(); cr.set_color(0, Color(1, 1, 1, 0)); cr.add_point(.25, Color(1, 1, 1, 1)); cr.set_color(1, Color(1, 1, 1, 0)); h_.color_ramp = cr; h_.position = suelo(c.x + cos(i * 2.1) * 3.2, c.y + sin(i * 2.1) * 3.2, .2); h_.visibility_range_end = 220.0; add_child(h_)
+			"selva":
+				var t_ := suelo(c.x - 5.0, c.y + 7.0, -.15); var tm := pieza("tholos", t_, .9, .82, variante("tholos", viva)); tm.visibility_range_end = 220.0; u.append(Vector3(c.x - 5.0, c.y + 7.0, 4.0))
+				for i in 8: var a := TAU * (i + .5) / 8.0; if not i in [5, 6]: chocar(tm.transform * Vector3(cos(a) * 4.2, 1.6, -sin(a) * 4.2), .5)
+				var mp := _muelle(c, "palmar"); var fr := (Vector2.ZERO - c).normalized(); for i in 8: u.append(Vector3(c.x + fr.x * (8 + i * 2.0), c.y + fr.y * (8 + i * 2.0), 1.8))
+				islas_muelle["palmar"] = mp
+				var ch := c + fr.rotated(.85) * r * .60; var cy := maxf(altura(ch.x, ch.y), -.3); pieza("choza", Vector3(ch.x, cy + .35, ch.y), atan2(fr.x, fr.y) + .85, 1.0, variante("choza", viva)).visibility_range_end = 170.0; u.append(Vector3(ch.x, ch.y, 3.0))
+				var bu := c + Vector2(12.0, 9.0); pieza("busto", suelo(bu.x, bu.y, -.3), 2.2, .62, variante("busto", viva)).visibility_range_end = 120.0; chocar(suelo(bu.x, bu.y, 1.0), 1.6); u.append(Vector3(bu.x, bu.y, 2.4))
+				_siembra("isla_palma", q, 26, 7.0, r * .56, .7, 12.0, .8, 1.35, palma, 1.9, u, 200.0, .5); _siembra("platanillo", q, 40, 4.0, r * .50, 1.4, 12.0, .9, 1.7, pla, .8, u); _siembra("arbusto", q, 34, 5.0, r * .54, 1.1, 12.0, .8, 1.6, arb, .8, u); _siembra("helecho", q, 60, 3.0, r * .5, 1.4, 12.0, .8, 1.5, hel, .4, u, 60.0); _siembra("pasto_isla", q, 260, 2.0, r * .52, 1.2, 12.0, .7, 1.3, pas, 0.0, u, 46.0); _siembra("roca_a", q, 14, 8.0, r * .72, -1.2, 9.0, .7, 1.9, variante("roca_a", viva), 1.2, u); _siembra("tronco", q, 4, r * .46, r * .62, .2, 1.8, .5, 1.0, variante("tronco", viva), 2.0, u)
+			"atolon":
+				_siembra("isla_palma", q, 17, 17.0, 25.0, .55, 4.0, .75, 1.2, palma, 1.8, u, 200.0, .5); _siembra("pasto_isla", q, 80, 17.0, 25.0, .9, 4.0, .6, 1.0, pas, 0.0, u, 46.0); _siembra("arbusto", q, 12, 17.0, 25.0, .8, 4.0, .6, 1.1, arb, .9, u); _siembra("tronco", q, 3, 16.0, 27.0, .1, 1.2, .5, .8, variante("tronco", viva), 2.0, u)
+				var cz := c + Vector2(6.5, -6.0); pieza("choza", Vector3(cz.x, .55, cz.y), .6, 1.0, variante("choza", viva)).visibility_range_end = 190.0; for s in [Vector2(-1.9, -1.6), Vector2(1.9, -1.6), Vector2(-1.9, 1.6), Vector2(1.9, 1.6)]: chocar(Vector3(cz.x + s.x, -1.2, cz.y + s.y), .3)
+			"farallones":
+				for k in [["arco_marino", 0.0, 0.0, .55, 1.0, [[-12.5, 5.6], [12.4, 6.0]]], ["farallon_a", 25.0, 12.0, 1.1, 1.0, [[0.0, 6.2]]], ["farallon_a", -24.0, -12.0, 3.4, .78, [[0.0, 5.0]]], ["farallon_b", -21.0, 19.0, 2.0, 1.0, [[0.0, 7.0]]], ["farallon_b", 15.0, -21.0, 5.0, .85, [[0.0, 6.2]]], ["farallon_b", 3.0, 26.0, .4, .55, [[0.0, 4.0]]]]:
+					var n := pieza(k[0], Vector3(c.x + k[1], 0, c.y + k[2]), k[3], k[4], variante(k[0], viva)); n.visibility_range_end = 260.0
+					for b in k[5]: for y in [-9.0, -4.0, 1.0, 6.0]: chocar(n.transform * Vector3(b[0], y, 0), b[1] * k[4] * (1.12 if y < -2.0 else .9)); u.append(Vector3(c.x + k[1], c.y + k[2], 6.0))
+				_siembra("roca_b", q, 12, 3.0, 14.0, -5.0, 3.0, .8, 2.0, variante("roca_b", viva), 1.4, u, 120.0); _siembra("pasto_isla", q, 24, 2.0, 14.0, 1.0, 3.0, .6, 1.0, pas, 0.0, u, 46.0)
+	var es: Vector2 = Datos.FARO + Vector2(5.4, 3.6); var ep := suelo(es.x, es.y, -.2); pieza("estatua_ballena", ep, atan2(-es.x, -es.y), .8, variante("estatua_ballena", viva)).visibility_range_end = 140.0; chocar(ep + Vector3(0, 1.0, 0), 1.5)
+	for q in Datos.COFRES:
+		var n := pieza("cofre", suelo(q.p.x, q.p.y, .02), 0.0, 1.0, variante("cofre", {"usa_vida": 0.0, "brillo": .10})); n.basis = Basis(Quaternion(Vector3.UP, normal(q.p.x, q.p.y))) * Basis(Vector3.UP, q.giro); n.visibility_range_end = 90.0; cofres.append({"id": q.id, "d": q, "n": n, "p": n.position + Vector3(0, .5, 0)})
 func _frente_muelle(isla: Vector2) -> Vector3:
 	var q := isla + (Vector2.ZERO - isla).normalized() * 26.0
+	while altura(q.x, q.y) > -2.4 and q.distance_to(isla) < 70.0: q += (Vector2.ZERO - isla).normalized()
 	return Vector3(q.x, -.1, q.y)
+
+# ---------- Escenario propio de cada guardián, altar y estatuas ----------
+var altar := {}
+func _monta(raiz: Node3D, n: String, x: float, z: float, giro := 0.0, esc := 1.0, choca := [], dy := -.12, extra := {}) -> Node3D: # pieza en coordenadas del guardián, apoyada en el fondo
+	var w: Vector3 = raiz.transform * Vector3(x, 0, z); var m := {"usa_vida": .35}; m.merge(extra, true)
+	var o := pieza(n, suelo(w.x, w.z, dy), raiz.rotation.y + giro, esc, variante(n, m)); o.visibility_range_end = 120.0
+	for c in choca: chocar(o.transform * Vector3(c[0], c[1], c[2]), c[3] * esc)
+	return o
+func _entorno_guardian(id: String, r: Node3D) -> void:
+	match id:
+		"tortuga": # círculo de piedras de los primeros habitantes
+			_monta(r, "menhires", 0, 0, 0, 1.22, [[-4.3, 1.5, -1.2, .8], [-3.2, 1.5, -3.2, .8], [-1.2, 1.5, -4.4, .8], [1.2, 1.5, -4.4, .8], [3.2, 1.5, -3.2, .8], [4.3, 1.5, -1.2, .8]])
+			for q in [[-5.4, 3.4, .55, -.35], [5.6, 3.0, .7, .4]]: _monta(r, "columna", q[0], q[1], q[3], q[2], [[0, 1.2, 0, .8]])
+		"caballito": # avenida de columnas y arco entre las algas
+			_monta(r, "arco", 0, -4.8, 0, 1.25, [[-3.0, 1.5, 0, .8], [3.0, 1.5, 0, .8]])
+			for q in [[-4.4, 1.0, 1.15], [4.4, 1.0, 1.0], [-4.6, 5.2, .75], [4.6, 5.2, 1.1]]: _monta(r, "columna", q[0], q[1], q[0], q[2], [[0, 1.6, 0, .8]])
+		"pulpo": # nicho de cristales dentro de la gruta
+			for q in [[-3.6, -2.6, .4, 1.5], [3.7, -2.4, 2.0, 1.7], [0.2, -4.0, 1.1, 1.9]]: _monta(r, "cristales", q[0], q[1], q[2], q[3], [], -.2, {"brillo": 1.0, "interior": .4, "matiz": Color("#7fdcf5")})
+		"delfin": # templete hundido
+			var t_ := _monta(r, "tholos", 0, 0, 0, 1.38)
+			for i in 8: if not i in [5, 6]: var a := TAU * (i + .5) / 8.0; for y in [1.2, 3.4]: chocar(t_.transform * Vector3(cos(a) * 4.2, y, -sin(a) * 4.2), .8)
+			_monta(r, "busto", -10.5, -3.0, .9, .9, [[-.8, 1.0, .4, 1.9]])
+		"cangrejo": # cañones y ancla del galeón
+			for q in [[-4.2, -1.6, 2.2], [-3.4, -4.0, 2.7], [4.0, -2.2, -2.1], [3.0, -4.4, -2.8]]: _monta(r, "canon", q[0], q[1], q[2], 1.35, [[0, .2, 0, .9]], .42)
+			_monta(r, "ancla", 0.3, -5.0, .25, 1.5, [[0, 1.2, 0, .8]]); _monta(r, "caja_rejas", -5.6, 1.6, .8, 1.5, [[0, .4, 0, .7]], .3); _monta(r, "barril_marino", 5.0, 1.8, .4, 1.6, [[0, .4, 0, .7]], .3)
+		"medusa": # rotonda con mantarrayas de bronce a la orilla de la Hoya
+			for i in 7: var a := PI * .25 + i * PI * 1.5 / 6.0 + PI * .5; _monta(r, "columna", cos(a) * 5.6, sin(a) * 5.6, a, [1.2, .55, 1.0, 1.25, .8, 1.1, .6][i], [[0, 1.4, 0, .8]])
+			for s in [-1, 1]: _monta(r, "estatua_raya", s * 4.6, 5.8, s * .35, .95, [[0, 1.6, 0, 1.3]])
+		"ballena": # la abuela de Luna: un costillar por capilla
+			_monta(r, "costillas", 0, -.6, 0, 1.28)
+func _escenarios() -> void:
+	var a: Dictionary = Datos.ALTAR; var p := suelo(a.p.x, a.p.y, -.12); var ma := variante("altar_luz", {"usa_vida": 0.0, "brillo": .15}); var n := pieza("altar_luz", p, a.giro, 1.15, ma); n.visibility_range_end = 150.0; chocar(p + Vector3(0, 1.4, 0), 2.2)
+	var rayo := MeshInstance3D.new(); var c := CylinderMesh.new(); c.top_radius = 1.3; c.bottom_radius = .5; c.height = 16.0; c.radial_segments = 20; c.cap_top = false; c.cap_bottom = false; rayo.mesh = c; rayo.material_override = mat_agua(2, {"fuerza": 1.0}); rayo.position = p + Vector3(0, 10.0, 0); rayo.visible = false; rayo.visibility_range_end = 150.0; add_child(rayo)
+	altar = {"id": "altar", "d": a, "n": n, "mat": ma, "rayo": rayo, "p": p + Vector3(0, 2.4, 0), "frente": n.global_basis.z.normalized()}
+	var r := Node3D.new(); r.position = p; r.rotation.y = a.giro; add_child(r)
+	for q in [[-5.2, 1.5, .9], [5.2, 1.5, 1.15], [-3.6, -4.2, 1.2], [3.6, -4.2, .7]]: _monta(r, "columna", q[0], q[1], q[0], q[2], [[0, 1.6, 0, .8]])
+	for q in Datos.ESTATUAS: r.position = suelo(q[1], q[2]); r.rotation.y = q[3]; _monta(r, q[0], 0, 0, 0, q[4], [[0, 1.4, 0, 1.4]], -.25)
+func _adornos() -> void: # caracoles en las playas, riscos en las laderas, boyas de la flota y la brújula del capitán
+	var st := azar.state; azar.seed = 77; var mc := variante("caracol", {"usa_vida": 0.0}); var mr := {"risco": variante("risco", {"usa_vida": .5}), "risco_b": variante("risco_b", {"usa_vida": .5})}; var mb := variante("boya_negra", {"usa_vida": 0.0, "flota": .12})
+	for q in Datos.ISLAS: # un grupo por isla: lo lejano no se dibuja
+		var n := 0; var ca := []; var ri := {"risco": [], "risco_b": []}
+		for i in 400:
+			if n >= 9: break
+			var p: Vector2 = q.p + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(.3, 1.0) * q.r; var h := altura(p.x, p.y)
+			if h < .12 or h > .75: continue
+			ca.append(_tr(p.x, p.y, 1.0, 1.9, .02, .5)); n += 1
+		grupo("caracol", ca, mc, 30.0 + q.r)
+		if q.tipo in ["loma", "atolon"]: continue
+		n = 0
+		for i in 400: # riscos a medio camino entre la playa y el fondo
+			if n >= 4: break
+			var p: Vector2 = q.p + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(.8, 1.5) * q.r; var h := altura(p.x, p.y)
+			if h > -6.0 or h < -15.0 or not _libre(p.x, p.y, 7.0) or ri.risco.any(func(o): return Vector2(o.origin.x, o.origin.z).distance_to(p) < 14.0) or ri.risco_b.any(func(o): return Vector2(o.origin.x, o.origin.z).distance_to(p) < 14.0): continue
+			var tr := _tr(p.x, p.y, .8, 1.35, .35, .06); ri["risco" if n % 2 else "risco_b"].append(tr); n += 1
+			for x in [-2.2, 0.0, 2.2]: chocar(tr * Vector3(x, 1.3, 0), 2.0 * tr.basis.x.length())
+		for k in ri: grupo(k, ri[k], mr[k], 70.0 + q.r)
+	for d in Datos.FLOTA: # boyas negras alrededor de cada barco ilegal
+		var bo := []
+		for i in 4: var a := i * TAU / 4.0 + .5; bo.append(Transform3D(Basis.from_euler(Vector3(azar.randf_range(-.25, .25), a, azar.randf_range(-.25, .25))).scaled(Vector3.ONE * .8), Vector3(d.p.x + cos(a) * 17.0, .1, d.p.y + sin(a) * 17.0)))
+		grupo("boya_negra", bo, mb, 90.0)
+	var cp: Vector2 = Datos.de(Datos.COFRES, "capitan").p; pieza("brujula", suelo(cp.x + .9, cp.y + .5, .1), 1.0, 1.6, variante("brujula", {"usa_vida": 0.0, "brillo": .2}))
+	azar.state = st
+func enciende_altar(si: bool) -> void: altar.rayo.visible = si; altar.mat.set_shader_parameter("brillo", 1.1 if si else .15)
 
 # ---------- Guardianes de piedra ----------
 func _guardianes() -> void:
@@ -432,6 +590,10 @@ func _guardianes() -> void:
 		var alza: float = {"tortuga": -.8, "cangrejo": -.55, "delfin": -.42, "ballena": -.2}.get(d.id, 0.0) # se yergue para que se le vea la cara
 		est.rotation.x = alza; est.position.y += cj.size.z * .5 * esc * sin(-alza) + (.35 if alza != 0.0 else 0.0)
 		var alto := 1.36 * esc_p + cj.size.y * esc + cj.size.z * esc * sin(-alza)
+		var mats := [mat, ped.material_override]
+		if alza != 0.0: # una columna corta sostiene a las que nadan
+			var cen: Vector3 = est.transform * cj.get_center(); var h: float = cen.y - 1.3 * esc_p + .05; var mc := variante("columna", {"usa_vida": 0.0, "piedra": .6, "mugre": 1.0}); mats.append(mc)
+			var pie := pieza("columna", Vector3(cen.x, 1.3 * esc_p, cen.z), 0, 1.0, mc); pie.scale = Vector3(.42 * esc_p, h / 3.9, .42 * esc_p); pie.reparent(raiz, false)
 		var costra := []
 		for i in 7:
 			var k: String = ["llanta", "bolsa", "anillos", "red", "botella", "bidon", "bolsa"][i]; var a := i * .9 + .3
@@ -440,39 +602,72 @@ func _guardianes() -> void:
 		aro.material_override = mat_agua(7, {"fase": 0.0, "fuerza": .5}); aro.position.y = .55; aro.visible = false; aro.visibility_range_end = 70.0; raiz.add_child(aro)
 		var c := raiz.position + Vector3(0, alto * .5, 0)
 		chocar(raiz.position + Vector3(0, .4, 0), 2.3 * esc_p); chocar(c + Vector3(0, .7, 0), 1.5 * esc_p)
-		monumentos.append({"id": d.id, "d": d, "nodo": raiz, "estatua": est, "ped": ped, "mat": mat, "costra": costra, "aro": aro, "p": raiz.position + Vector3(0, 2.4, 0), "frente": raiz.basis.z, "alto": alto, "estado": 0})
+		_entorno_guardian(d.id, raiz)
+		monumentos.append({"id": d.id, "d": d, "nodo": raiz, "estatua": est, "ped": ped, "mat": mat, "mats": mats, "costra": costra, "aro": aro, "p": raiz.position + Vector3(0, 2.4, 0), "frente": raiz.basis.z, "alto": alto, "estado": 0})
 func pinta_guardian(m: Dictionary, estado: int, ya := true) -> void: # 0 sucio, 1 tallado, 2 despierto
 	m.estado = estado
 	for o in m.costra: o.visible = estado == 0
 	m.aro.visible = estado == 2; m.mat.set_shader_parameter("brillo", .55 if estado == 2 else 0.0)
-	if ya: m.mat.set_shader_parameter("mugre", 1.0 if estado == 0 else 0.0); m.ped.material_override.set_shader_parameter("mugre", 1.0 if estado == 0 else 0.0)
+	if ya: for k in m.mats: k.set_shader_parameter("mugre", 1.0 if estado == 0 else 0.0)
 	m.mat.set_shader_parameter("piedra", .72 if estado == 2 else 1.0)
 func _cuevas_deco() -> void:
+	var luces := PackedVector4Array(); var tonos := PackedVector3Array()
 	for q in cuevas:
-		var cr := []; var es := []; var co := []; azar.seed = hash(q.id)
-		var rmax: float = q.radio; var max_cr: int = {"cristales": 26, "manaties": 14, "luna": 44}[q.id]; var max_co := 34 if q.id == "luna" else 14; var tope: float = 14.0 if q.id == "luna" else 7.0
-		for i in 900:
-			if cr.size() >= max_cr and es.size() >= 14 and co.size() >= max_co: break
+		var cr := []; var cp := []; var es := []; var ec := []; var eg := []; var co := []; var cu := []; azar.seed = hash(q.id); var luna: bool = q.id == "luna"
+		var rmax: float = q.radio; var max_cr: int = {"cristales": 20, "manaties": 9, "luna": 30}[q.id]; var max_co := 34 if luna else 16; var tope: float = 24.0 if luna else 12.0; var e0 := 1.8 if luna else 1.0
+		var lejos_de := func(l: Vector3, m: float) -> bool:
+			for d in Datos.MONUMENTOS:
+				if d.p.distance_to(q.c2 + Vector2(l.x, l.z)) < m: return false
+			for d in Datos.COFRES:
+				if d.p.distance_to(q.c2 + Vector2(l.x, l.z)) < 2.4: return false
+			return true
+		var roca_t: TriangleMesh = malla("cueva_" + q.id)[0].generate_triangle_mesh()
+		var techo := func(l: Vector3) -> float: # techo verdadero, para que nada cuelgue del aire
+			var g := roca_t.intersect_ray(l + Vector3(0, 1.0, 0), Vector3.UP); return g.position.y if not g.is_empty() else 99.0
+		for i in 1600:
 			var l := Vector3(azar.randf_range(-1, 1) * rmax, 0, azar.randf_range(-1, 1) * rmax); var hh := _hueco(q, l + Vector3(0, .8, 0))
-			if hh > -.5 or _roca(q, l) > -2.0: continue
-			var libre := true
-			for d in Datos.MONUMENTOS: libre = libre and d.p.distance_to(q.c2 + Vector2(l.x, l.z)) > 5.6
-			if libre and hh > -2.6:
-				var p := suelo(q.c[0] + l.x, q.c[1] + l.z); var b := Basis.from_euler(Vector3(azar.randf_range(-.3, .3), azar.randf() * TAU, azar.randf_range(-.3, .3))).scaled(Vector3.ONE * azar.randf_range(.8, 1.7) * (1.8 if q.id == "luna" else 1.0))
-				if i % 3 == 0 and cr.size() < max_cr: cr.append(Transform3D(b, p - Vector3(0, .15, 0)))
+			if hh > -.35 or _roca(q, l) > -2.0: continue
+			var p := suelo(q.c[0] + l.x, q.c[1] + l.z); var libre: bool = lejos_de.call(l, 5.6)
+			if libre and hh > -2.6: # al pie de las paredes
+				var b := Basis.from_euler(Vector3(azar.randf_range(-.3, .3), azar.randf() * TAU, azar.randf_range(-.3, .3))).scaled(Vector3.ONE * azar.randf_range(.8, 1.7) * e0); var k := i % 5
+				if k == 0 and cr.size() < max_cr / 2: cr.append(Transform3D(b, p - Vector3(0, .15, 0)))
+				elif k == 1 and cp.size() < max_cr / 2: cp.append(Transform3D(b, p - Vector3(0, .15, 0)))
+				elif k == 2 and eg.size() < (16 if luna else 9) and hh > -1.6: eg.append(Transform3D(Basis(Vector3.UP, azar.randf() * TAU).scaled(Vector3.ONE * azar.randf_range(.5, 1.0) * e0), p - Vector3(0, .1, 0)))
 				elif co.size() < max_co: co.append(Transform3D(b, p))
-			if es.size() < 14: # colgadas del techo
-				var y := 1.0
-				while y < tope * 1.7 and _hueco(q, l + Vector3(0, y, 0)) < -.2: y += .4
-				if y > 5.0: es.append(Transform3D(Basis(Vector3.UP, azar.randf() * TAU).scaled(Vector3.ONE * azar.randf_range(.8, 1.5)), q.o + l + Vector3(0, y + .35, 0)))
-		var tono: float = {"cristales": 0.0, "manaties": -.9, "luna": .5}[q.id]
-		mats_cueva[q.id] = variante("cristal", {"usa_vida": 0.0, "brillo": 1.0, "tono": tono, "interior": .4}); grupo("cristal", cr, mats_cueva[q.id], 70.0)
+				if k == 3 and hh > -1.5 and cu.size() < (7 if luna else 4) and cu.all(func(o): return o.origin.distance_to(p) > 5.0 * e0): # columnas que unen piso y techo, pegadas a la pared
+					var y: float = techo.call(l)
+					if y > 3.6 and y < tope: var s: float = (y + .9) / 7.9; cu.append(Transform3D(Basis(Vector3.UP, azar.randf() * TAU).scaled(Vector3(minf(s, 1.5) * .85, s, minf(s, 1.5) * .85)), p - Vector3(0, .3, 0)))
+			if es.size() < (18 if luna else 10) or ec.size() < 12: # colgadas del techo
+				var y: float = techo.call(l)
+				if y > 4.2 and y < tope: var bb := Basis(Vector3.UP, azar.randf() * TAU).scaled(Vector3.ONE * azar.randf_range(.7, 1.35) * (1.7 if luna else .9)); (es if i % 3 and es.size() < (18 if luna else 10) else ec).append(Transform3D(bb, q.o + l + Vector3(0, y + (.35 if luna else .15), 0)))
+		ec = ec.slice(0, 12)
+		var tono: float = {"cristales": 0.0, "manaties": -.9, "luna": .5}[q.id]; var piedra := {"usa_vida": 0.0, "interior": .55, "matiz": {"cristales": Color("#c3cde0"), "manaties": Color("#d8d2b0"), "luna": Color("#b0b4d8")}[q.id]}
+		var tinta: Color = {"cristales": Color("#7fdcf5"), "manaties": Color("#86efb4"), "luna": Color("#a59cff")}[q.id]
+		mats_cueva[q.id] = [variante("cristal", {"usa_vida": 0.0, "brillo": 1.0, "matiz": tinta, "interior": .4}), variante("cristales", {"usa_vida": 0.0, "brillo": 1.0, "matiz": tinta, "interior": .4})]
+		grupo("cristal", cr, mats_cueva[q.id][0], 80.0); grupo("cristales", cp, mats_cueva[q.id][1], 80.0)
 		grupo("coral_luz", co, variante("coral_luz", {"usa_vida": 0.0, "brillo": .85, "tono": tono, "interior": .5}), 70.0)
-		grupo("estalactita", es, variante("estalactita", {"usa_vida": 0.0, "interior": 1.0}), 70.0)
+		for g in [["estalactitas", es, 80.0], ["estalactita", ec, 70.0], ["estalagmitas", eg, 70.0], ["columna_cueva", cu, 90.0]]: var m := variante(g[0], piedra); mats_dentro.append(m); grupo(g[0], g[1], m, g[2])
+		for o in cu: for y in [.8, 2.6]: chocar(o.origin + Vector3(0, y * e0, 0), .62 * o.basis.x.length())
+		# Resplandor: los cristales tiñen la roca de alrededor y por los tragaluces entra el día
+		var n := 0; var usados := []; var col: Color = {"cristales": Color(.10, .62, .80), "manaties": Color(.16, .70, .34), "luna": Color(.46, .56, .98)}[q.id]
+		for o in cr + cp:
+			if n >= (4 if luna else 2) or usados.any(func(x): return x.distance_to(o.origin) < (11.0 if luna else 8.0)): continue
+			usados.append(o.origin); luces.append(Vector4(o.origin.x, o.origin.y + (4.5 if luna else 1.7), o.origin.z, 11.0 if luna else 1.9)); tonos.append(Vector3(col.r, col.g, col.b)); n += 1
+		for k in q.luz.size():
+			var a: Array = q.luz[k]; var arriba: Vector3 = q.o + Vector3(a[0] + 2.1, a[1] + 6.0, a[2] + 1.8); var abajo: Vector3 = arriba - Vector3(.35, 1.0, .30) * (a[1] + 6.0)
+			if k < 2: var m: Vector3 = arriba.lerp(abajo, .62); luces.append(Vector4(m.x, m.y, m.z, 2.2)); tonos.append(Vector3(.62, .86, .74))
+			for g in 2:
+				var qm := QuadMesh.new(); qm.size = Vector2(a[3] * 3.4, arriba.distance_to(abajo) * 1.06); var ry := MeshInstance3D.new(); ry.mesh = qm; ry.material_override = mat_agua(2, {"fase": k * 1.9 + g, "fuerza": .42}); var up: Vector3 = (arriba - abajo).normalized(); var la: Vector3 = up.cross(Vector3.RIGHT.rotated(Vector3.UP, g * PI * .5 + k)).normalized(); ry.transform = Transform3D(Basis(la, up, la.cross(up)), (arriba + abajo) * .5); ry.visibility_range_end = 70.0; add_child(ry)
 	for d in Datos.MUROS:
 		var b := boca_de(d.cueva); var luna: bool = d.cueva == "luna"
 		var n := pieza("muro_basura", b[0] + Vector3(0, -.5, 0), atan2(b[1].x, b[1].z), 1.0, variante("muro_basura", {"usa_vida": 0.0, "brillo": .06})); n.scale = Vector3(1.9, 2.5, 1.5) if luna else Vector3(1.25, 1.55, 1.15); n.visibility_range_end = 90.0
 		muros.append({"id": d.id, "d": d, "n": n, "p": b[0] + Vector3(0, 3.4 if luna else 2.4, 0), "vivo": true, "golpes": 0, "r": 6.4 if luna else 4.4, "esc": n.scale})
+	while luces.size() < 12: luces.append(Vector4(0, 900, 0, 0)); tonos.append(Vector3.ZERO)
+	for o in monumentos.map(func(x): return x.nodo) + muros.map(func(x): return x.n): # guardianes y barreras que están bajo techo
+		if dentro_de_cueva(o.global_position + Vector3(0, 2.5, 0)) < .4: continue
+		for x in [o] + o.find_children("*", "GeometryInstance3D", true, false): if x is GeometryInstance3D and x.material_override is ShaderMaterial and x.material_override.shader.resource_path.contains("cuerpo"): x.material_override.set_shader_parameter("interior", .5); mats_dentro.append(x.material_override)
+	for m in mats_arena + mats_dentro: m.set_shader_parameter("luces", luces.slice(0, 12)); m.set_shader_parameter("luces_c", tonos.slice(0, 12))
+	luces_cueva = [luces.slice(0, 12), tonos.slice(0, 12)]
 
 # ---------- Zonas ocultas (v0.4): arco de la Cueva de Cristal, pecio Estrella del Sur y Santuario ----------
 func _ocultas() -> void:
@@ -509,13 +704,20 @@ func progreso_oculta(id: String) -> Vector2i:
 func iluminar_oculta(id: String, si: bool) -> void: # al completar su historia la zona se enciende
 	var o: Dictionary = ocultas[id]; o.luz = si; o.part.visible = si; o.part.emitting = si; o.peces.visible = si
 	o.malla.material_override.set_shader_parameter("brillo", maxf(.85, o.d.brillo + .45) if si else o.d.brillo)
-	if o.d.has("cueva") and mats_cueva.has(o.d.cueva): mats_cueva[o.d.cueva].set_shader_parameter("brillo", 1.7 if si else 1.0)
+	if o.d.has("cueva") and mats_cueva.has(o.d.cueva): for m in mats_cueva[o.d.cueva]: m.set_shader_parameter("brillo", 1.7 if si else 1.0)
 
 # ---------- Jardines ----------
 func _libre(x: float, z: float, m := 0.0) -> bool:
 	var p := Vector2(x, z)
 	if p.distance_to(Datos.PATO) <= 5.0 + m or p.distance_to(Datos.ISLA) <= 16.5 + m or p.distance_to(Datos.FARO) <= 16.5 + m or p.length() <= 6.5 + m or p.distance_to(Datos.ARCADE) <= 2.6 + m: return false
 	if absf(x) < 5.0 and z > 6.0 and z < 40.0: return false # pasillo de salida
+	if altura(x, z) > -2.6: return false # nada del fondo crece en las playas
+	for q in Datos.COFRES:
+		if p.distance_to(q.p) <= 2.2 + m: return false
+	if p.distance_to(Datos.ALTAR.p) <= 7.0 + m or p.distance_to(Datos.CAMPANARIO.p) <= 10.5 + m: return false
+	for q in Datos.CARRERAS:
+		for k in q.aros.size(): # la ruta queda despejada
+			if p.distance_to(Vector2(q.aros[k][0], q.aros[k][1])) <= 3.4 + m * .5: return false
 	for d in Datos.MONUMENTOS:
 		if p.distance_to(d.p) <= 6.5 + m: return false
 	for r in Datos.RESCATES:
@@ -530,16 +732,23 @@ func _tr(x: float, z: float, a: float, b: float, hunde := .12, inclina := .16) -
 	var e := azar.randf_range(a, b); var n := normal(x, z).lerp(Vector3.UP, .6).normalized()
 	var ba := Basis(Quaternion(Vector3.UP, n)) * Basis.from_euler(Vector3(azar.randf_range(-inclina, inclina), azar.randf() * TAU, azar.randf_range(-inclina, inclina)))
 	return Transform3D(ba.scaled(Vector3.ONE * e), suelo(x, z, -hunde * e))
+var _apoyos := {}
+func _apoyo(n: String) -> Array: # puntos de la roca donde puede crecer un coral: [punto, normal]
+	if not _apoyos.has(n):
+		var a: Array = malla(n)[0].surface_get_arrays(0); var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var no: PackedVector3Array = a[Mesh.ARRAY_NORMAL]; var r := []
+		for i in v.size(): if no[i].y > .35 and v[i].y > .35: r.append([v[i], no[i]])
+		_apoyos[n] = r
+	return _apoyos[n]
 func _jardines() -> void:
 	azar.seed = 515
 	var sp := variante("pasto", {"vaiven": .16}); var sk := variante("alga", {"vaiven": .07}); var ske := variante("kelp", {"vaiven": .035, "usa_vida": .6})
 	var tonos := {}
-	for k in ["coral_rama", "coral_cerebro", "coral_abanico", "coral_tubos", "anemona"]:
+	for k in ["coral_rama", "coral_cerebro", "coral_abanico", "coral_tubos", "anemona", "coral_mesa", "esponja_barril"]:
 		tonos[k] = []; var vv: float = {"coral_abanico": .03, "anemona": .07}.get(k, 0.0)
-		for v in [0.0, .55, -.6, 1.3]: tonos[k].append(variante(k, {"vaiven": vv, "tono": v}))
+		for v in ([0.0, .22, -.25, -.9] if k in ["coral_abanico", "anemona"] else [0.0, .14, -.16, -.30]): tonos[k].append(variante(k, {"vaiven": vv, "tono": v}))
 		tonos[k].append(variante(k, {"vaiven": vv, "tono": -1.5, "brillo": .75, "usa_vida": .35})) # lo profundo brilla
 	var c: Array = [Vector2(17, -21), Vector2(-14, 12), Vector2(14, 27), Vector2(-11, -22), Vector2(49, 66), Vector2(67, 52), Vector2(54, 47)]
-	var cuantos := {"bahia": 9, "jardin": 17, "pradera": 10, "pato": 5, "hoya": 5, "faro": 6, "bosque": 14, "banco": 9, "grutas": 9, "naufragio": 9, "fosa": 13, "pecio_sur": 5, "santuario": 5}
+	var cuantos := {"bahia": 9, "jardin": 17, "pradera": 10, "pato": 5, "hoya": 5, "faro": 6, "bosque": 14, "banco": 9, "grutas": 9, "naufragio": 9, "fosa": 13, "pecio_sur": 5, "santuario": 5, "ceniza": 6, "medialuna": 9, "palmar": 7, "colmillos": 6}
 	for zo in Datos.ZONAS:
 		var ya := 0
 		for i in 240:
@@ -550,18 +759,36 @@ func _jardines() -> void:
 		if c.size() >= 160: break
 		var q := Vector2.from_angle(azar.randf() * TAU) * sqrt(azar.randf()) * 246.0
 		if _libre(q.x, q.y, 4.0) and altura(q.x, q.y) < -5.0 and c.all(func(o): return o.distance_to(q) > 21.0): c.append(q)
-	var estrellas := [[], [], []]; var ig := 0
+	var estrellas := [[], [], []]; var ig := 0; var grandes := []
+	for i in 900: # peñascos sueltos que rompen la planicie
+		if grandes.size() >= 44: break
+		var q := Vector2.from_angle(azar.randf() * TAU) * sqrt(azar.randf()) * 235.0; var e := azar.randf_range(.8, 2.1)
+		if not _libre(q.x, q.y, 6.0) or altura(q.x, q.y) > -7.0 or c.any(func(o): return o.distance_to(q) < 10.0) or grandes.any(func(o): return Vector2(o.origin.x, o.origin.z).distance_to(q) < 17.0): continue
+		var tr := _tr(q.x, q.y, e, e, .08); grandes.append(tr)
+		for x in [-1.5, 0.0, 1.5]: chocar(tr * Vector3(x, .55, 0), e * 1.12)
+	var pg := {}
+	for tr in grandes:
+		var k := Vector2i(floori(tr.origin.x / 90.0), floori(tr.origin.z / 90.0))
+		if not pg.has(k): pg[k] = []
+		pg[k].append(tr)
+	for k in pg: grupo("roca_grande", pg[k], null, 120.0)
 	for g in c:
 		ig += 1
 		if ig % 20 == 0: await _parte(.44 + .30 * ig / c.size(), "Sembrando corales y algas")
 		var fondo := altura(g.x, g.y); var hondo := fondo < -26.0; var zid: String = zona_en(g.x, g.y).get("id", ""); var bosque := zid == "bosque"; var pradera := zid == "pradera" or zid == "pato"
-		var l := {"roca_a": [], "roca_b": [], "coral_rama": [], "coral_cerebro": [], "coral_abanico": [], "coral_tubos": [], "anemona": [], "pasto": [], "alga": [], "kelp": [], "coral_luz": []}
+		var l := {"roca_a": [], "roca_b": [], "roca_c": [], "roca_grande": [], "coral_mesa": [], "esponja_barril": [], "erizo": [], "coral_rama": [], "coral_cerebro": [], "coral_abanico": [], "coral_tubos": [], "anemona": [], "pasto": [], "alga": [], "kelp": [], "coral_luz": []}
 		for i in azar.randi_range(2, 4):
 			var p: Vector2 = g + Vector2.from_angle(azar.randf() * TAU) * azar.randf() * 3.4; var e := azar.randf_range(1.5, 3.6) * (1.35 if fondo < -50.0 else 1.0)
 			if not _libre(p.x, p.y, e * .6): continue
-			l["roca_a" if i % 2 else "roca_b"].append(_tr(p.x, p.y, e, e, .22)); chocar(suelo(p.x, p.y, e * .15), e * .82)
-		var tipos: Array = ["coral_rama", "coral_cerebro", "coral_abanico", "coral_tubos", "coral_rama", "coral_abanico"]; tipos.shuffle()
-		for i in azar.randi_range(3, 6) if bosque or pradera else azar.randi_range(11, 17):
+			var rn: String = ["roca_b", "roca_a", "roca_c", "roca_a"][(i + ig) % 4]; var rt := _tr(p.x, p.y, e, e, .10); l[rn].append(rt); chocar(suelo(p.x, p.y, e * .35), e * .84)
+			var ap := _apoyo(rn)
+			for _k in azar.randi_range(2, 3) if bosque or pradera else azar.randi_range(5, 8):
+				var x: Array = ap[azar.randi() % ap.size()]; var up: Vector3 = (rt.basis.orthonormalized() * x[1]).lerp(Vector3.UP, .55).normalized(); var ce := azar.randf_range(.55, 1.15) * (.75 + e * .12)
+				var ck: String = ["coral_rama", "coral_abanico", "coral_cerebro", "coral_tubos", "coral_mesa", "coral_abanico", "erizo", "coral_rama"][azar.randi() % 8]
+				if fondo < -50.0 and _k % 2: ck = "coral_luz"
+				l[ck].append(Transform3D((Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, azar.randf() * TAU)).scaled(Vector3.ONE * ce), rt * (x[0] as Vector3) - up * .06))
+		var tipos: Array = ["coral_rama", "coral_cerebro", "coral_abanico", "coral_tubos", "coral_mesa", "esponja_barril", "coral_rama", "coral_abanico"]; tipos.shuffle()
+		for i in azar.randi_range(2, 4) if bosque or pradera else azar.randi_range(6, 10):
 			var p: Vector2 = g + Vector2.from_angle(azar.randf() * TAU) * (1.6 + azar.randf() * 5.2)
 			if _libre(p.x, p.y): l["coral_luz" if fondo < -50.0 and i % 2 else tipos[i % 4]].append(_tr(p.x, p.y, .75, 1.9))
 		if azar.randf() < .5 and not hondo and _libre(g.x + 4.5, g.y + 1.0): l.anemona.append(_tr(g.x + 4.5, g.y + 1.0, .8, 1.3))
@@ -582,8 +809,8 @@ func _jardines() -> void:
 		for k in l:
 			var mat = sp if k == "pasto" else sk if k == "alga" else ske if k == "kelp" else tonos[k][4 if hondo else azar.randi() % 4] if tonos.has(k) else null
 			if k == "coral_luz" and not l[k].is_empty(): mat = variante(k, {"usa_vida": .3, "brillo": .8, "tono": azar.randf_range(-.8, .8)})
-			grupo(k, l[k], mat, 42.0 if k in ["pasto", "alga"] else 82.0 if k.begins_with("roca") or k == "kelp" else 62.0)
-	for isla in [Datos.ISLA, Datos.FARO]:
+			grupo(k, l[k], mat, 42.0 if k in ["pasto", "alga"] else 82.0 if k.begins_with("roca") or k == "kelp" else 38.0 if k == "erizo" else 62.0)
+	for isla in Datos.ISLAS.map(func(o): return o.p):
 		for i in 12:
 			var ep: Vector2 = isla + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(14.5, 22.0)
 			if altura(ep.x, ep.y) < -.5: estrellas[i % 3].append(_tr(ep.x, ep.y, .85, 1.35, -.02, .05))
@@ -612,17 +839,32 @@ func _choca_suelo(p: Vector3) -> bool:
 		if p.distance_to(q[0]) < q[1] + .7: return true
 	return en_roca(p, 1.2)
 func _agregar_basura(id: int, tipo: String, p: Vector3, zo: Dictionary, mat: Material, donde: String) -> void:
-	var d: Dictionary = Datos.BASURA[tipo]; var m := pieza(tipo, p, azar.randf() * TAU, d.esc, mat)
+	var d: Dictionary = Datos.BASURA[tipo]; var va: Array = _modelo_de(id, tipo, donde); var m := pieza(va[0], p, azar.randf() * TAU, va[1], _mat_basura(va[0], mat))
 	if donde == "sup": m.rotation.x = azar.randf_range(-.12, .12); m.rotation.z = azar.randf_range(-.12, .12)
 	elif donde == "playa": m.rotation.x = azar.randf_range(-.18, .22); m.rotation.z = azar.randf_range(-.22, .22)
+	elif donde == "media": m.rotation = Vector3(azar.randf_range(-.9, .9), azar.randf() * TAU, azar.randf_range(-.9, .9)); mat = _mat_basura(va[0], mat)
 	elif not d.has("flota"): m.rotation.x = azar.randf_range(.2, 1.05); m.rotation.z = azar.randf_range(-.4, .4)
 	m.visibility_range_end = 50.0
-	var q := {"id": id, "tipo": tipo, "p": p, "nodo": m, "vivo": true, "va": 0.0, "valor": d.valor * int(zo.valor), "esc": d.esc, "en_superficie": donde == "sup", "en_tierra": donde == "playa", "zona": zo.id, "peso": 1.0, "cueva": ""}
+	var q := {"id": id, "tipo": tipo, "p": p, "nodo": m, "vivo": true, "va": 0.0, "valor": d.valor * int(zo.valor), "esc": va[1], "nombre": va[2] if va.size() > 2 else d.nombre, "en_superficie": donde == "sup", "en_tierra": donde == "playa", "zona": zo.id, "peso": 1.0, "cueva": ""}
 	var cu := cueva_de(p)
 	if not cu.is_empty() and _hueco(cu, p - cu.o) < 0.0 and _roca(cu, p - cu.o) < 0.0: q.cueva = "muro_" + cu.id # tras la barrera
 	basura.append(q); por_id[id] = q; var c := _celda(p.x, p.z)
 	if not rej_basura.has(c): rej_basura[c] = []
 	rej_basura[c].append(q)
+const PESADAS := ["rin", "tanque_gas", "bote_basura", "lata_aceite", "bidon_metal"] # no flotan ni salen en la superficie
+var _mats_basura := {}
+func _modelo_de(id: int, tipo: String, donde: String) -> Array: # el número de la pieza decide su modelo: siempre el mismo en cada partida
+	var v: Array = Datos.VARIANTES.get(tipo, [[tipo, Datos.BASURA[tipo].esc]]); var k := hash("m%d" % id) % v.size()
+	return v[0] if donde == "sup" and PESADAS.has(v[k][0]) else v[k]
+func _mat_basura(n: String, base: ShaderMaterial) -> ShaderMaterial: # mismo balanceo y brillo que el material del tipo, con las texturas de su modelo
+	var k := "%s|%d" % [n, base.get_instance_id()]
+	if not _mats_basura.has(k):
+		var p := {}
+		for u in ["usa_vida", "brillo", "flota"]:
+			var x = base.get_shader_parameter(u)
+			if x != null: p[u] = x
+		_mats_basura[k] = variante(n, p)
+	return _mats_basura[k]
 func _basura() -> void:
 	var mats := {}; var fijo := {}
 	for k in Datos.BASURA:
@@ -639,21 +881,26 @@ func _basura() -> void:
 				var p := suelo(it[0], it[1], .55)
 				if it[3] != null: p.y = maxf(p.y, it[3])
 				_agregar_basura(id, it[2], p, zo, mats[it[2]], ""); id += 1
-		var tipos: Array = facil if zo.id in ["bahia", "isla"] else todo
+		var tipos: Array = facil if zo.id in ["bahia", "isla"] else todo; var nueva_isla: bool = zo.id in ["ceniza", "medialuna", "palmar", "colmillos"]
 		for parte in [["", zo.basura[0]], ["sup", zo.basura[1]], ["playa", zo.basura[2]]]:
 			var donde: String = parte[0]; var falta: int = parte[1] - (id % 1000 if donde == "" else 0); var manchas := []
 			for k in maxi(1, ceili(falta / (9.0 if donde == "" else 7.0))): manchas.append(zo.c + Vector2.from_angle(azar.randf() * TAU) * sqrt(azar.randf_range(.02, 1.0)) * zo.r * .95)
-			for i in falta * 60:
+			if nueva_isla: # las manchas no se desperdician en tierra
+				for k in manchas.size():
+					for _t in 60:
+						if altura(manchas[k].x, manchas[k].y) < -3.0 and manchas[k].length() < Datos.LIMITE - 10.0: break
+						manchas[k] = zo.c + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(.35, 1.05) * zo.r
+			for i in falta * (400 if nueva_isla else 60):
 				if falta <= 0: break
 				var q: Vector2 = manchas[i % manchas.size()] + Vector2(azar.randfn(0, 1), azar.randfn(0, 1)) * (4.6 if donde == "" else 3.6)
-				if donde == "playa": q = zo.c + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(7.0, 12.5)
+				if donde == "playa": q = zo.c + Vector2.from_angle(azar.randf() * TAU) * (azar.randf_range(7.0, 12.5) if not nueva_isla else zo.r * azar.randf_range(.1, 1.05))
 				var ay := altura(q.x, q.y); var tipo: String = tipos[azar.randi() % tipos.size()]; var d: Dictionary = Datos.BASURA[tipo]; var p := suelo(q.x, q.y, .5)
 				if q.length() > Datos.LIMITE - 6.0: continue
 				if donde == "sup":
 					if ay > -1.0 or q.length() < 6.5: continue
 					tipo = Datos.SUPERFICIE[azar.randi() % Datos.SUPERFICIE.size()]; p = Vector3(q.x, azar.randf_range(-.18, .04), q.y)
 				elif donde == "playa":
-					if ay < .22 or _choca_suelo(suelo(q.x, q.y, .6)) or Vector2(q.x - isla_muelle_pos.x, q.y - isla_muelle_pos.z).length() < 4.0 or Vector2(q.x - faro_muelle_pos.x, q.y - faro_muelle_pos.z).length() < 4.0: continue
+					if ay < .22 or (nueva_isla and ay > 1.5) or _choca_suelo(suelo(q.x, q.y, .6)) or Vector2(q.x - isla_muelle_pos.x, q.y - isla_muelle_pos.z).length() < 4.0 or Vector2(q.x - faro_muelle_pos.x, q.y - faro_muelle_pos.z).length() < 4.0: continue
 					tipo = Datos.PLAYA[azar.randi() % Datos.PLAYA.size()]; p.y = ay + .24
 				else:
 					if ay > -1.5: continue
@@ -665,25 +912,45 @@ func _basura() -> void:
 			if hechos >= zo.montones: break
 			var q: Vector2 = zo.c + Vector2.from_angle(azar.randf() * TAU) * sqrt(azar.randf()) * zo.r * .9; var p := suelo(q.x, q.y, -.1)
 			if p.y > -2.5 or not _libre(q.x, q.y, -1.0) or _choca_suelo(p + Vector3(0, .8, 0)) or montones.any(func(o): return o.p.distance_to(p) < 9.0): continue
-			var e := azar.randf_range(1.0, 1.55); var n := pieza("monton", p, azar.randf() * TAU, e, mm); n.visibility_range_end = 66.0
-			montones.append({"id": "%s_%d" % [zo.id, hechos], "p": p + Vector3(0, .7 * e, 0), "n": n, "vivo": true, "golpes": 0, "esc": e, "zona": zo.id, "valor": 14 * int(zo.valor), "peso": 5.0}); hechos += 1
+			var cual: Array = [["monton", "un montón de basura"], ["auto_hundido", "un auto hundido"], ["monton", "un montón de basura"], ["cama", "una cama oxidada"]][(hechos + iz) % 4]
+			var e := azar.randf_range(1.0, 1.55); if cual[0] != "monton": e = {"cama": 1.25, "auto_hundido": 1.0}[cual[0]]; p.y += {"cama": .42, "auto_hundido": .55}[cual[0]]
+			var n := pieza(cual[0], p, azar.randf() * TAU, e, mm if cual[0] == "monton" else _mat_basura(cual[0], mm)); n.visibility_range_end = 66.0
+			if cual[0] != "monton": var nn := normal(q.x, q.y); n.basis = Basis(Quaternion(Vector3.UP, nn)) * Basis.from_euler(Vector3(.10, n.rotation.y, .13)).scaled(Vector3.ONE * e)
+			elif hechos % 2 == 0: var r := pieza("red", Vector3.ZERO, 1.0, 1.35, _mat_basura("red", mm)); r.reparent(n, false); r.position = Vector3(.1, 1.0, 0); r.visibility_range_end = 45.0
+			montones.append({"id": "%s_%d" % [zo.id, hechos], "nombre": cual[1], "p": p + Vector3(0, .7 * e, 0), "n": n, "vivo": true, "golpes": 0, "esc": e, "zona": zo.id, "valor": 14 * int(zo.valor), "peso": 5.0}); hechos += 1
+		_media_agua(zo, iz - 1, mats)
 	_basura_oculta(mats)
 	for q in basura + montones: _pesa(q, func(j, w): peso_total[j] += w)
+const MEDIA := ["bolsa", "botella", "anillos", "mascarilla", "bolsa", "vaso_cafe", "red", "botella", "caja_unicel", "chancla"]
+func _media_agua(zo: Dictionary, iz: int, mats: Dictionary) -> void: # filas de basura que arrastra la corriente, entre el fondo y la superficie
+	azar.seed = 31000 + iz; var id := iz * 1000 + 600; var tope := id + (8 if zo.has("oculta") else 15)
+	for _fila in 24:
+		if id >= tope: break
+		var a := zo.c + Vector2.from_angle(azar.randf() * TAU) * sqrt(azar.randf()) * zo.r * .85 as Vector2; var rumbo := azar.randf() * TAU; var alto := azar.randf_range(.25, .85); var f := azar.randf() * TAU
+		for i in 5:
+			if id >= tope: break
+			var q := a + Vector2.from_angle(rumbo + sin(i * .8 + f) * .5) * i * azar.randf_range(2.2, 3.6); var ay := altura(q.x, q.y)
+			if ay > -5.0 or q.length() > Datos.LIMITE - 8.0 or q.length() < 7.0: continue
+			var tipo: String = MEDIA[azar.randi() % MEDIA.size()]
+			if tipo == "red" and zo.id in ["bahia", "isla"]: tipo = "bolsa"
+			var p := Vector3(q.x, lerpf(ay + 2.2, -1.8, clampf(alto + azar.randf_range(-.12, .12), 0.0, 1.0)), q.y)
+			if _choca_suelo(p): continue
+			_agregar_basura(id, tipo, p, zo, mats[tipo], "media"); id += 1
 func _micro() -> void: # tapitas, popotes y manchas flotantes: se encogen solas donde el mar ya está limpio
 	azar.seed = 77; var md := variante("desechos", {"usa_vida": 0.0, "encoge": 1.0, "flota": .05}); var mb := variante("balsa", {"usa_vida": 0.0, "encoge": 1.0, "flota": .08}); var por := {}
 	for zo in Datos.ZONAS:
-		for i in 95:
+		for i in 60:
 			var q: Vector2 = zo.c + Vector2.from_angle(azar.randf() * TAU) * sqrt(azar.randf()) * zo.r * 1.1; var ay := altura(q.x, q.y)
 			if ay > -.6: continue
 			var alto := azar.randf_range(.02, .1) if i % 3 else azar.randf_range(1.0, minf(9.0, -ay - .5))
 			if en_roca(Vector3(q.x, ay + alto + .5, q.y), .6): continue
 			var k := _celda(q.x * .55, q.y * .55)
 			if not por.has(k): por[k] = []
-			por[k].append(Transform3D(Basis.from_euler(Vector3(0, azar.randf() * TAU, 0) if i % 3 else Vector3(azar.randf(), azar.randf(), azar.randf()) * TAU).scaled(Vector3.ONE * azar.randf_range(1.0, 2.1)), Vector3(q.x, ay + alto, q.y)))
+			por[k].append(Transform3D(Basis.from_euler(Vector3(0, azar.randf() * TAU, 0) if i % 3 else Vector3(azar.randf(), azar.randf(), azar.randf()) * TAU).scaled(Vector3.ONE * azar.randf_range(.9, 1.5)), Vector3(q.x, ay + alto, q.y)))
 		if zo.basura[1] > 0:
-			for i in 2:
-				var q: Vector2 = zo.c + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(.35, .9) * zo.r
-				if altura(q.x, q.y) < -1.2 and q.length() > 13.0: pieza("balsa", Vector3(q.x, -.12, q.y), azar.randf() * TAU, azar.randf_range(1.0, 1.7), mb).visibility_range_end = 100.0
+			for i in 4:
+				var q: Vector2 = zo.c + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(.35, .95) * zo.r
+				if altura(q.x, q.y) < -1.2 and q.length() > 13.0: pieza("balsa", Vector3(q.x, -.02, q.y), azar.randf() * TAU, azar.randf_range(.85, 1.35), mb).visibility_range_end = 100.0
 	for k in por: grupo("desechos", por[k], md, 34.0)
 
 # ---------- "Vida": el color vuelve donde limpias ----------
@@ -723,9 +990,11 @@ func progreso_zonas() -> Array:
 	return Datos.ZONAS.map(func(z): return {"id": z.id, "nombre": z.nombre, "c": z.c, "total": cont[z.id][0], "limpio": cont[z.id][1], "pct": int(floor(100.0 * cont[z.id][1] / maxf(1.0, cont[z.id][0])))})
 
 # ---------- Gente, flota y hallazgos ----------
+func _lugares_gente() -> Dictionary: # dónde se para cada quien y hacia dónde mira
+	var tg := atan2(-Datos.ISLA.x, -Datos.ISLA.y); var b := Basis(Vector3.UP, tg); var tf := atan2(-Datos.FARO.x, -Datos.FARO.y)
+	return {"ines": [Datos.ISLA + Vector2(-.8, -1.4) + _v2(b * Vector3(2.7, 0, 3.0)), tg], "bruno": [Datos.FARO + Vector2(-3.4, 2.4), tf], "barrales": [Datos.FARO + Vector2(-9.0, 5.0), tf + .3]}
 func _personas() -> void:
-	var tg := atan2(-Datos.ISLA.x, -Datos.ISLA.y); var b := Basis(Vector3.UP, tg)
-	var lugares := {"ines": [Datos.ISLA + Vector2(-.8, -1.4) + _v2(b * Vector3(2.7, 0, 3.0)), tg, 1.0], "bruno": [Datos.FARO + Vector2(-3.4, 2.4), atan2(-Datos.FARO.x, -Datos.FARO.y), 1.0], "barrales": [Datos.FARO + Vector2(-9.0, 5.0), atan2(-Datos.FARO.x, -Datos.FARO.y) + .3, 1.0]}
+	var lugares := _lugares_gente()
 	for k in lugares:
 		var n := personaje(k); n.position = suelo(lugares[k][0].x, lugares[k][0].y); n.rotation.y = lugares[k][1]; add_child(n); gente[k] = {"id": k, "n": n, "anim": n.find_children("*", "AnimationPlayer", true, false)[0], "giro": n.rotation.y}
 	var li := personaje("lia"); li.position = Vector3(-.85, barco_cubierta_off, .3); li.rotation.y = .5; barco.add_child(li); gente["lia"] = {"id": "lia", "n": li, "anim": li.find_children("*", "AnimationPlayer", true, false)[0], "giro": .5}
@@ -748,7 +1017,7 @@ func _pescadores() -> void:
 			else: m = Node3D.new(); m.position = p; add_child(m)
 			pts[k] = {"id": k, "p": p, "m": m, "hecho": false}
 		var luz := MeshInstance3D.new(); var c := CylinderMesh.new(); c.top_radius = .5; c.bottom_radius = 4.6; c.height = 20.0; c.radial_segments = 28; c.cap_top = false; c.cap_bottom = false
-		luz.mesh = c; luz.material_override = mat_agua(8, {"fuerza": .55}); luz.visibility_range_end = 110.0; luz.extra_cull_margin = 8.0; add_child(luz)
+		luz.mesh = c; luz.material_override = mat_agua(8, {"fuerza": .38}); luz.visibility_range_end = 110.0; luz.extra_cull_margin = 8.0; add_child(luz)
 		flota.append({"id": d.id, "d": d, "n": n, "pts": pts, "luz": luz, "lp": Vector2.ZERO, "fuera": false, "t_ir": -1.0, "f": flota.size() * 2.1})
 func echa_barco(q: Dictionary, ya := false) -> void:
 	q.fuera = true; q.luz.visible = false; q.t_ir = 0.0
@@ -804,9 +1073,11 @@ func _criaturas() -> void:
 	for q in [[-120, 110, 2.6], [-138, 124, 3.0], [-112, 118, 2.2], [-140, 106, 2.6]]: _bicho("langosta", "piso", Vector3(q[0], 0, q[1]), q[2], .35, q[0], 1.35)
 	for q in [[136, 126, 5.0], [118, 142, 4.0]]: _bicho("rape", "orbita", _sobre(q[0], q[1], 3.4), q[2], .12, q[0], 1.6, {"ay": .6, "mat": {"brillo": .35}})
 	for i in 2: _bicho("calamar", "orbita", Vector3(136, -52.0 - i * 9.0, 136), 20.0 + i * 6.0, .1, i * 3.0, 3.2, {"ay": 2.0, "vy": .3, "min_h": 5.0, "mat": {"brillo": .2}})
-	for isla in [Datos.ISLA, Datos.FARO]:
-		for i in 3: _bicho("cangrejo", "cangrejo", Vector3(isla.x, 0, isla.y), 8.6 + i * 1.1, .42, .3 + i * 2.1, 1.0)
-		for i in 3: _bicho("gaviota", "gaviota", Vector3(isla.x, 9.5 + i * 2.2, isla.y), 14.0 + i * 4.0, .27 - i * .03, i * 2.4, 1.35)
+	for k in Datos.ISLAS.size():
+		var o: Dictionary = Datos.ISLAS[k]; var isla: Vector2 = o.p; var alt: float = {"volcan": 17.0, "selva": 16.0, "farallones": 17.0}.get(o.tipo, 9.5)
+		if o.tipo == "loma": for i in 3: _bicho("cangrejo", "cangrejo", Vector3(isla.x, 0, isla.y), 8.6 + i * 1.1, .42, .3 + i * 2.1, 1.0)
+		elif o.tipo != "farallones": for i in 3: _bicho("cangrejo", "cangrejo", Vector3(isla.x, 0, isla.y), o.r * (.66 if o.tipo == "atolon" else .54) - i * .8, .18, .3 + i * 2.1 + k, 1.0)
+		for i in 5 if o.tipo == "farallones" else 3: _bicho("gaviota", "gaviota", Vector3(isla.x, alt + i * 2.2, isla.y), 14.0 + i * 4.0, .27 - i * .03, i * 2.4, 1.35)
 	_bicho("cangrejo", "cangrejo", Vector3(-11, 0, 8), 2.4, .35, 1.2, 1.0)
 	for i in 2: _bicho("gaviota", "gaviota", Vector3(0, 7.5 + i * 2.4, 0), 12.5 + i * 4.0, .28, i * 3.0, 1.35)
 	_bicho("ballena", "orbita", Vector3(6, -8.5, 14), 34.0, .055, 0.0, 1.35, {"ay": 2.0, "vy": .22, "min_h": 4.5, "bank": -.06})
