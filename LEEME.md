@@ -6,6 +6,33 @@ Juego de celular para Android: limpias un arrecife en 3D y, al hacerlo, le regre
 
 Nilo llega a Isla Coralina con una grabadora: su abuela quiere volver a oír cantar a Luna, la ballena que encendía el agua de azul. Pero el mar está en silencio y lleno de basura. Siete guardianes de piedra guardan las notas de su canción, y cada capítulo recupera algunas: la bahía, los animales encerrados, el farero, la flota de pesca ilegal de Barrales, el naufragio y la caverna donde está Lucero, la cría de Luna.
 
+## Novedades de la versión 0.5 (`feat/mar-realista`)
+
+El juego deja la caricatura y pasa a un estilo realista. Sigue en Godot: Unreal 5 en Android no usa Nanite, y Lumen ahí es experimental y para gama alta, así que el realismo viene de los modelos y no del motor.
+
+- **Personajes y animales nuevos**: buzos hombre y mujer con proporciones reales, equipo completo y 19 animaciones (caminar, correr, crol, rana, nado rápido, uso de cada herramienta). También Inés, Bruno, Lía, Barrales y las 23 especies.
+- **Más de 40 objetos de basura** en el fondo, a media agua, flotando y en las playas: tambos, galones, llantas, latas, cajas, sillas, chalecos, un auto hundido y montones revueltos.
+- **Seis islas** (antes dos): Coralina, del Faro, el volcán Ceniza, el atolón Media Luna, la selva de Palmar con su templete y Los Colmillos.
+- **Grutas nuevas** con columnas, estalactitas, cristales que alumbran la roca y luz que entra por el techo.
+- **Agua nueva**: turquesa en lo bajo, espuma en la orilla, brillo del sol y cáusticas calculadas.
+- **Cada guardián tiene su escenario**: círculo de piedras, avenida de columnas, templete, cubierta de galeón, rotonda y costillar. El pixel art se dibujó de nuevo.
+- **Retos nuevos**: cuatro carreras de aros con medallas, el campanario que repite melodías, espejos que llevan la luz, la maquinita en tiempo real con récord y seis cofres escondidos.
+- **Interfaz más ligera**: los círculos del mapa y los botones se dibujan con una sola textura. En el emulador de Android eso subió el juego de 26 a 60 cuadros por segundo.
+
+**Pruebas de esta versión** (`herramientas/probar-android.sh` y `app/pruebas/auto.gd`): historia completa, mecánicas, retos, las 18 salas de pixel art, interfaz y criaturas, sin fallos. Una partida de la 0.4 abre completa.
+
+| Emulador `Marea_Limpia` | 0.4 | 0.5 |
+|---|---|---|
+| Cuadros por segundo en 7 lugares | 29 a 62 | 60 en todos (el tope de la pantalla) |
+| Sonar, mapa, retos, maquinita y tienda | sin medir | 60 |
+| Tamaño del APK | 114 MB | 277 MB |
+
+En un **POCO X7 Pro** (Android 17, 2712×1220) va a 60 cuadros por segundo con el mar limpio y con el mar sucio; lo más bajo fue 58, con el sonar encendido en el mar sucio. Abre en unos 10 segundos la primera vez y en 5 después, y usa cerca de 830 MB de memoria.
+
+La 0.5 dibuja el 3D a unas 900 líneas y los letreros a resolución completa. Tiene un tope de 60 cuadros para no calentar el teléfono y, si uno más modesto va lento, baja solo la resolución del 3D hasta la mitad.
+
+Las fuentes y licencias están en `blender/RECURSOS.md`. Las capturas, en `capturas/realista/`.
+
 ## Novedades de la versión 0.4 (`feat/integracion`)
 
 Base: la 0.3 de abajo. Encima se trajo lo mejor de `feat/buzo-historia` (detalle en `INTEGRACION.md`):

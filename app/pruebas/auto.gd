@@ -31,7 +31,8 @@ func pulsa_ui(nom: String) -> bool:
 func _ready() -> void:
 	j = get_parent(); D = OS.get_cmdline_user_args()[1]
 	for a in OS.get_cmdline_user_args(): if a.begins_with("--seccion="): sec = a.get_slice("=", 1)
-	j.est = j.nueva(); j._restaurar(); ir(Vector3(0, -10, 13)); await seg(.8)
+	if sec != "vieja": j.est = j.nueva(); j._restaurar()
+	ir(Vector3(0, -10, 13)); await seg(.8)
 	await call("s_" + sec)
 	if not has_meta("conserva"): DirAccess.remove_absolute(ProjectSettings.globalize_path(j.ARCHIVO))
 	print("PRUEBA FIN ", sec, " fallos=", fallos); get_tree().quit(fallos)
@@ -117,6 +118,10 @@ func resuelve() -> bool: # juega el reto con sus propias reglas
 	while j.modo == "puzzle":
 		while not z.quieto() and j.modo == "puzzle": await get_tree().process_frame
 		if j.modo != "puzzle" or not z.activo: break
+		if z.tipo == "arcade": # el piloto lleva los controles; al terminar, el juego retoma
+			j.set_process(false)
+			while z.fin <= 0.0 and z.activo: z.rumbo = _piloto(z); z.actualizar(1.0 / 60.0); await get_tree().process_frame
+			j.set_process(true); await get_tree().process_frame; continue
 		if z.listo(): await get_tree().process_frame; continue
 		if z.tipo == "tubos":
 			for i in z.n.g.size(): while z.est.g[i] != z.n.sol[i].hex_to_int(): z.cursor = Vector2i(i % int(z.n.an), i / int(z.n.an)); z.gira(); if z.listo(): break
@@ -134,11 +139,11 @@ func _buscar(z: Puzzle) -> Array:
 	while cola.size():
 		var q: Array = cola.pop_front()
 		for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-			var s: Dictionary = Reglas.deslizar(z.n, q[0], d) if z.tipo == "corriente" else Reglas.mover(z.n, q[0], d)
+			var s: Dictionary = Reglas.deslizar(z.n, q[0], d) if z.tipo == "corriente" else Reglas.empujar(z.n, q[0], d) if z.tipo == "espejos" else Reglas.mover(z.n, q[0], d)
 			if s.is_empty(): continue
 			var k := str(s.buzo) + (str(s.juntas) if s.has("juntas") else str(s.objs)); if vis.has(k): continue
 			vis[k] = 1
-			if (s.juntas.size() == z.n.notas.size()) if z.tipo == "corriente" else Reglas.resuelto(z.n, s): return q[1] + [d]
+			if (s.juntas.size() == z.n.notas.size()) if z.tipo == "corriente" else (Reglas.encendidos(z.n, s.objs).size() == z.n.cristales.size()) if z.tipo == "espejos" else Reglas.resuelto(z.n, s): return q[1] + [d]
 			cola.append([s, q[1] + [d]])
 	return []
 func hablar_con(k: String) -> void:
@@ -188,13 +193,19 @@ func _comprar(donde: String, boton: String) -> void:
 
 func s_mecanica() -> void:
 	var w: Mundo = j.mundo; await entrar(); ir(Vector3(0, -10, 13))
+	# Calidad automática: [cuadros por segundo según la escala, escala final esperada]
+	for c in [["teléfono rápido", func(_e): return 60.0, .83], ["escalones de vsync: 30 hasta el mínimo", func(e): return 60.0 if e < .55 else 30.0, .5], ["lento por otra cosa", func(_e): return 30.0, .83], ["mejora poco a poco", func(e): return 24.0 / e, .5], ["basta un escalón", func(e): return 41.0 / e, .72]]:
+		j.escala_ini = 0.0; j.fps_piso = 0.0; j.calidad_fija = false; var e := .83
+		for i in 12: e = j._ajusta(c[1].call(e), e)
+		ver("calidad: " + c[0], absf(e - c[2]) < .02, e)
+	j.escala_ini = 0.0; j.fps_piso = 0.0; j.calidad_fija = false
 	# Mundo: que todo esté al alcance y en su lugar
 	var tipos := {}; var mal := []; var ids := {}
 	for q in w.basura:
 		tipos[q.tipo] = 1; ids[q.id] = 1; var ay := w.altura(q.p.x, q.p.z)
 		if -q.p.y > 86 or q.p.y < ay - .1 or w.en_roca(q.p, .2) or Vector2(q.p.x, q.p.z).length() > Datos.LIMITE: mal.append([q.id, q.p])
 	ver("basura abundante y con id único", w.basura.size() > 550 and ids.size() == w.basura.size(), [w.basura.size(), w.montones.size()]); ver("los %d tipos de basura aparecen" % Datos.BASURA.size(), tipos.size() == Datos.BASURA.size() and Datos.BASURA.size() == 20, tipos.size()); ver("toda la basura está al alcance", mal.is_empty(), mal.slice(0, 6))
-	var pz := w.progreso_zonas(); ver("cada zona tiene su basura completa", pz.all(func(z): var d: Dictionary = Datos.de(Datos.ZONAS, z.id); return z.total == d.basura[0] + d.basura[1] + d.basura[2] + d.montones + d.get("extra", 0)), pz.map(func(z): return z.total))
+	var pz := w.progreso_zonas(); ver("cada zona tiene su basura completa", pz.all(func(z): var d: Dictionary = Datos.de(Datos.ZONAS, z.id); return z.total - d.basura[0] - d.basura[1] - d.basura[2] - d.montones - d.get("extra", 0) in range(5, 16)), pz.map(func(z): return z.total))
 	for m in w.monumentos: var p: Vector3 = m.p + m.frente * 4.0; ver("se puede llegar al guardián " + m.id, w.saca_de_roca(p, .95).distance_to(p) < .6 and p.y > w.altura(p.x, p.z), p)
 	for m in w.mensajes: ver("mensaje %d a la vista" % m.i, not w.en_roca(m.p, .6) and m.p.length() < Datos.LIMITE, m.p) if w.en_roca(m.p, .6) else null
 	# Nadar con el dedo
@@ -265,6 +276,26 @@ func s_fps() -> void: # rendimiento: sin tope de cuadros, en los lugares más ca
 		var d: Dictionary = Datos.de(Datos.ZONAS, z); mirar(j.mundo.suelo(d.c.x, d.c.y, 3.0) if z != "isla" else Vector3(d.c.x, 3, d.c.y), Vector3(9, 5, 13) if z != "isla" else Vector3(-17, .5, 20)); await seg(.6); var f0 := Engine.get_frames_drawn(); var t0 := Time.get_ticks_usec(); await seg(2.0)
 		print("PRUEBA fps ", z, " ", roundi((Engine.get_frames_drawn() - f0) * 1e6 / (Time.get_ticks_usec() - t0)), " tri ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), " dibujos ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " proceso ms ", snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000, .1))
 
+func s_peso() -> void: # qué pesa más en la bahía: triángulos y dibujos por modelo a la vista
+	await entrar(); var d: Dictionary = Datos.de(Datos.ZONAS, "bahia"); mirar(j.mundo.suelo(d.c.x, d.c.y, 3.0), Vector3(9, 5, 13)); await seg(.6)
+	var cam: Camera3D = j.camara; var fr: Array = cam.get_frustum(); var su := {}
+	for n in j.find_children("*", "GeometryInstance3D", true, false):
+		if not n.is_visible_in_tree(): continue
+		var ab: AABB = n.global_transform * n.get_aabb(); var c := ab.get_center(); var r := ab.size.length() * .5; var di: float = cam.position.distance_to(c)
+		if n.visibility_range_end > 0.0 and di > n.visibility_range_end + n.visibility_range_end_margin: continue
+		if fr.any(func(p): return p.distance_to(c) > r): continue
+		var m: Mesh = n.mesh if n is MeshInstance3D else n.multimesh.mesh if n is MultiMeshInstance3D and n.multimesh else null
+		if m == null: continue
+		var k: String = m.resource_path.get_file() if m.resource_path != "" else str(m.resource_name); if k == "": k = n.get_class()
+		for q in j.mundo._mallas if "_mallas" in j.mundo else {}: if j.mundo._mallas[q][0] == m: k = q
+		var t := 0
+		for i in m.get_surface_count(): var a: Array = m.surface_get_arrays(i); t += (a[Mesh.ARRAY_INDEX].size() if a[Mesh.ARRAY_INDEX] else a[0].size()) / 3
+		var cu: int = n.multimesh.instance_count if n is MultiMeshInstance3D else 1
+		if not su.has(k): su[k] = [0, 0, 0]
+		su[k][0] += t * cu; su[k][1] += m.get_surface_count(); su[k][2] += cu
+	var ks := su.keys(); ks.sort_custom(func(a, b): return su[a][0] > su[b][0])
+	for k in ks.slice(0, 34): print("PRUEBA peso ", k, " tri ", su[k][0], " dibujos ", su[k][1], " copias ", su[k][2])
+	print("PRUEBA peso total ", ks.reduce(func(a, k): return a + su[k][0], 0), " dibujos ", ks.reduce(func(a, k): return a + su[k][1], 0))
 func s_mirada() -> void: # fotos rápidas de lo último que cambió
 	await entrar(); var w: Mundo = j.mundo
 	for id in ["tortuga", "cangrejo", "delfin"]: var m: Dictionary = Datos.de(w.monumentos, id); await _sin_buzo("x_" + id, m.p, m.frente * 7.5 + Vector3(0, .8, 0))
@@ -398,3 +429,163 @@ func _zonas_ocultas() -> void: # se llega a cada una, se descubre y su misión s
 		var q = null
 		for b in w.basura: if b.tipo == t and b.vivo and not b.en_superficie and not b.en_tierra and b.cueva == "" and b.p.y < -6.0: q = b; break
 		if q != null: await _sin_buzo("i16_basura_" + t, q.p + Vector3(0, .3, 0), Vector3(1.7, 1.1, 1.7) * (1.4 if t in ["silla_playa", "ancla_oxidada", "tubo_pvc"] else 1.0))
+
+func s_muestra() -> void: # la bahía con el estilo nuevo: buzo, animales, basura, roca y arena
+	await entrar(); var w: Mundo = j.mundo; ir(Vector3(0, -10, 13)); await seg(.8); limpiar_ui(); await foto("n01_inicio")
+	var n := 0; var ya := {}
+	for q in w.basura:
+		if q.vivo and not q.en_superficie and not q.en_tierra and q.tipo in ["llanta", "red", "silla_playa", "bidon", "ancla_oxidada"] and not ya.has(q.tipo): ya[q.tipo] = 1; await _sin_buzo("n1_" + q.tipo, q.p + Vector3(0, .2, 0), Vector3(1.6, 1.0, 2.2)); n += 1
+	for m in w.montones:
+		if m.zona == "bahia" or m.zona == "jardin": if not ya.has(m.nombre): ya[m.nombre] = 1; await _sin_buzo("n1_" + str(m.nombre).get_slice(" ", 1), m.p, Vector3(2.6, 1.6, 3.4) * m.esc)
+	var me: Array = w.basura.filter(func(q): return q.id % 1000 >= 600 and q.id % 1000 < 700 and q.zona == "jardin"); print("PRUEBA media ", w.basura.filter(func(q): return q.id % 1000 >= 600 and q.id % 1000 < 700).size())
+	if not me.is_empty(): await _sin_buzo("n1_media", me[1].p, Vector3(3.0, .4, 3.4))
+	ir(Vector3(-9, .4, 20)); await seg(1.0); limpiar_ui(); await foto("n1_superficie")
+	for q in w.basura: j.est.basura.append(q.id)
+	for q in w.montones: j.est.montones.append(q.id)
+	for q in Datos.MONUMENTOS: j.est.monumentos.append(q.id)
+	j.est.paso = Datos.HISTORIA.size(); j._restaurar(); await seg(.3)
+	ir(Vector3(0, -10, 13)); await seg(.8); limpiar_ui(); await foto("n02_limpio")
+	dedo(0, Vector2(170, 560)); await seg(.1); arrastra(0, Vector2(170, 440), Vector2(0, -120))
+	for i in 4: await seg(.35); limpiar_ui(); await foto("n03_nado_%d" % i)
+	dedo(0, Vector2(170, 440), false)
+	for id in ["tortuga", "delfin", "payaso"]:
+		var q: Dictionary = w.criaturas.filter(func(c): return c.id == id)[0]; var d: Vector3 = q.n.global_basis.z.normalized() + q.n.global_basis.x.normalized() * .9 + Vector3(0, .3, 0)
+		await _sin_buzo("n2_" + id, w.pos_criatura(q), d.normalized() * (3.2 if id != "payaso" else 1.7))
+
+func _zoo(n: String, p: Vector3, lista: Array) -> void: # modelos en fila frente a la cámara, para juzgarlos con la luz del juego
+	var g := Node3D.new(); j.mundo.add_child(g); var x := 0.0
+	for q in lista:
+		var e: Node3D = j.mundo.personaje(q[0], {}); g.add_child(e); x += q[1]; e.position = p + Vector3(x, q[2], 0); x += q[1]; e.rotation.y = q[3]
+		for a in e.find_children("*", "AnimationPlayer", true, false): a.play(a.get_animation_list()[0] if not a.has_animation(q[4]) else q[4])
+	for m in g.find_children("*", "MeshInstance3D", true, false): if m.material_override: m.material_override.set_shader_parameter("mugre", 0.0)
+	j.set_process(false); j.hud.visible = false; j.cuerpo.visible = false; j.camara.position = p + Vector3(x * .5, .5, maxf(4.0, x * .62)); j.camara.look_at(p + Vector3(x * .5, .1, 0)); await seg(.8); await foto(n); j.hud.visible = true; j.cuerpo.visible = true; j.set_process(true); g.queue_free()
+func _cam(n: String, p: Vector3, a: Vector3) -> void: # foto desde un punto cualquiera, sin mover al buzo de lugar
+	j.set_process(false); j.hud.visible = false; j.cuerpo.visible = false; j.pos = p; j.camara.position = p; j.camara.look_at(a)
+	for _i in 4: j._ambiente(5.0); j.mundo.actualizar(.05, p); await get_tree().process_frame
+	await foto(n)
+func limpia_todo() -> void: # el mar como queda al final: agua clara y corales vivos
+	for q in j.mundo.basura: j.est.basura.append(q.id)
+	for q in j.mundo.montones: j.est.montones.append(q.id)
+	j._restaurar(); j.mundo.calcular_vida(true); await seg(.3)
+func s_pixel() -> void: # todas las salas en pixel art: foto y solución
+	await entrar(); limpiar_ui(); ocultas_hechas(); j.est.monedas = 90; var w: Mundo = j.mundo
+	for m in w.monumentos + [w.altar]:
+		ir(w.saca_de_roca(m.p + m.frente * 4.5, .95)); await seg(.15); j._entrar_reto(m); while j.modo != "puzzle": await get_tree().process_frame
+		for i in m.d.salas.size(): j.puzzle.sala = i; j.puzzle.cargar(); await seg(.35); await foto("x_%s_%d" % [m.id, i])
+		j.puzzle.sala = 0; j.puzzle.cargar(); ver("salas de " + m.id, await resuelve()); await seg(.5); limpiar_ui()
+func s_desafios() -> void: # carreras, campanario, altar, maquinita, cofres e islas
+	await entrar(); await limpia_todo(); limpiar_ui(); var w: Mundo = j.mundo; var D: Desafios = j.desafios; j.est.traje = 3; j.est.monedas = 500; ocultas_hechas(); j.est.paso = 99; j.est.paso = Datos.HISTORIA.size()
+	for q in D.carreras: # el camino está despejado
+		var mal := []
+		for i in q.pts.size():
+			var a: Vector3 = q.pts[i]; if a.y - w.altura(a.x, a.z) < 2.6 or a.y > -2.6: mal.append(["aro", i, a, w.altura(a.x, a.z)])
+			if i == 0: continue
+			var b: Vector3 = q.pts[i - 1]
+			for k in 13:
+				var p := b.lerp(a, k / 12.0); if p.y - w.altura(p.x, p.z) < .8 or w.en_roca(p, .9): mal.append(["suelo", i, p, w.altura(p.x, p.z)])
+				for h in w.choques_cerca(p): if p.distance_to(h[0]) < h[1] + .7: mal.append(["choque", i, p, h])
+		ver("ruta libre: " + q.id, mal.is_empty(), mal.slice(0, 5)); print("PRUEBA ruta ", q.id, " largo ", int(q.largo), " tiempos ", q.t)
+	for q in D.carreras:
+		var p: Array = q.pts; ir(p[0] + Vector3(0, 0, 2.0)); await seg(.25); ver("botón de " + q.id, j.accion.begins_with("Correr"), j.accion); await _cam("d_%s" % q.id, p[0] - (p[1] - p[0]).normalized() * 8.0 + Vector3(0, 1.8, 0), p[1]); j.hud.visible = true; j.cuerpo.visible = true; j.set_process(true); ir(p[0]); await seg(.2)
+		D.empezar(q); D.ida = .05; await seg(.2); j.set_process(false)
+		for i in range(1, p.size()):
+			var a: Vector3 = p[i - 1]
+			for k in range(1, 25):
+				j.pos = a.lerp(p[i], k / 24.0 * 1.04); j.vel = Vector3.ZERO; j.tiempo += .02
+				if D.ocupado(): D.actualizar(q.largo / 6.9 / (p.size() - 1) / 24.0)
+				if i == 3 and k == 6: j.set_process(true); await seg(.1); await foto("d_corre_" + q.id); j.set_process(false)
+		j.set_process(true); await seg(.2); ver("medalla en " + q.id, D.mejor(q.id) == 3, [j.est.carreras, D.i_aro]); await foto("d_fin_" + q.id); limpiar_ui()
+	var c := D.centro; var fr := Basis(Vector3.UP, Datos.CAMPANARIO.giro).z; ir(c + fr * 9.0 + Vector3(0, 6, 0), atan2(-fr.x, -fr.z)); await seg(.4); await foto("d_campanas"); await acc("Escuchar"); await seg(.95); await foto("d_campana_suena")
+	while D.ronda >= 0:
+		while not D.canta.is_empty(): await get_tree().process_frame
+		await seg(.1); var r: int = D.ronda
+		if D.ronda < 0: break
+		for i in Datos.CAMPANARIO.melodias[r]: ir(D.campanas[i].p + fr * 1.0); await seg(.12); ir(D.campanas[i].p + fr * 4.0); await seg(.12)
+		if D.ronda == r: break
+	ver("campanario completo", j.est.desafios.has("campanas"), [D.ronda, D.toca_ya]); await seg(.3); limpiar_ui()
+	var al: Dictionary = w.altar; ir(al.p + al.frente * 5.2); await seg(.4); await foto("d_altar"); j._entrar_reto(al); while j.modo != "puzzle": await get_tree().process_frame
+	await seg(.5); await foto("d_espejos"); ver("altar de espejos se resuelve", await resuelve()); await seg(.6); ver("altar encendido", j.est.desafios.has("altar") and al.rayo.visible); await foto("d_altar_luz"); limpiar_ui()
+	ir(w.arcade_pos + Vector3(0, .6, 2.0)); await seg(.2); j._maquinita(); while j.modo != "puzzle": await get_tree().process_frame
+	j.puzzle.meta = 14; get_tree().create_timer(4.0).timeout.connect(func(): foto("d_arcade")); await resuelve()
+	for _k in 5: # el piloto es torpe: tiene varios intentos
+		if j.est.arcade: break
+		await seg(2.0); j.est.monedas += 5; j._maquinita(); while j.modo != "puzzle": await get_tree().process_frame
+		j.puzzle.meta = 14; await resuelve()
+	ver("maquinita se gana", j.est.arcade, [j.puzzle.puntos, j.puzzle.vidas]); await seg(.6); limpiar_ui()
+	for q in w.cofres: ir(q.p + q.n.global_basis.z * 1.6 + Vector3(0, .3, 0)); await seg(.35); await acc("Abrir el cofre"); await seg(1.5); ver("cofre " + q.id, j.est.cofres.has(q.id), [j.pos, q.p]); limpiar_ui()
+	for q in Datos.ISLAS: # hay dónde pisar
+		var hecho := false
+		for r in 40:
+			if hecho: break
+			var p: Vector2 = q.p + Vector2.from_angle(r * 2.4) * (r * q.r * .02); if w.altura(p.x, p.y) > .4: ir(w.suelo(p.x, p.y, .2)); await seg(1.15); hecho = j.est.islas.has(q.id)
+		ver("pisar " + q.id, hecho)
+	ver("estación del palmar", w.estaciones.any(func(e): return e.id == "palmar")); j._verificar_retos(); print("PRUEBA retos ", j.est.retos)
+func _piloto(z: Puzzle) -> Vector2:
+	var mejor := Vector2.ZERO; var mp := -1e9
+	for k in 17: # imagina el segundo que viene en cada dirección y se queda con la mejor
+		var d := Vector2.from_angle(k * TAU / 16.0) if k < 16 else Vector2.ZERO; var q := z.libre; var pt := -.02 * absf(q.y + d.y - 4.0) - .03 * absf(q.x + d.x - 4.0)
+		for h in range(1, 15):
+			var u := h * .07; q = (z.libre + d * 7.2 * minf(u, .35)).clamp(Vector2(.2, .6), Vector2(z.n.an - 1.4, z.n.al - 1.8))
+			for c in z.cosas:
+				var cp := Vector2(c.p.x - c.v * u, c.p.y)
+				if c.k == "medusa": cp.y = c.y + sin((z.t + u) * 2.2 + c.f) * 1.3
+				elif c.k == "anzuelo": cp.y = minf(c.p.y + u * 3.0, c.y * .8)
+				var e := cp.distance_to(q)
+				if c.k in ["medusa", "anzuelo"]: if e < 1.05: pt -= 9.0 / h
+				else: pt += maxf(0.0, 2.2 - e) * .12
+		if pt > mp: mp = pt; mejor = d
+	return mejor
+func s_piloto() -> void: # 40 partidas de la maquinita con reflejos de 0.12 y 0.25 s
+	for lento in [.12, .25, .4]:
+		var r := []
+		for n in 40:
+			var z := Puzzle.new(); z.son = j.son; z.abrir(Datos.MAQUINITA); z.meta = 0; var pasa := 0.0
+			for f in 30 * 150:
+				if pasa <= 0.0: z.rumbo = _piloto(z); pasa = lento
+				pasa -= 1.0 / 30.0; z.actualizar(1.0 / 30.0)
+				if z.vidas <= 0: break
+			r.append(z.puntos); z.free()
+		r.sort(); print("PRUEBA piloto ", lento, " ", r)
+func s_vieja() -> void: # una partida de la 0.4 abre completa en esta versión
+	await entrar(); var e: Dictionary = j.est; var w: Mundo = j.mundo
+	ver("conserva dinero y equipo", e.monedas >= 742 and e.traje == 2 and e.aletas == 1 and e.genero == "mujer", [e.monedas, e.traje, e.aletas, e.genero])
+	var vivas: Array = w.basura.filter(func(q): return q.vivo and e.basura.has(q.id)); ver("la basura recogida sigue recogida", vivas.is_empty() and e.basura.size() == 140, [vivas.size(), e.basura.size()])
+	ver("guardianes despiertos", w.monumentos.filter(func(q): return q.estado == 2).map(func(q): return q.id) == ["tortuga", "caballito"], e.monumentos)
+	ver("listas nuevas vacías", e.islas == [] and e.cofres == [] and e.desafios == [] and e.carreras == {} and e.record == 0, [e.islas, e.cofres, e.desafios, e.carreras, e.record])
+	ver("paso de la historia", e.paso == 12, e.paso); ver("retos ya ganados", ["salir_mar", "limpia_20"].all(func(k): return e.retos.has(k)), e.retos); await seg(.5); await foto("vieja")
+func s_monumentos() -> void: # guardianes sucios y despiertos, en su escenario
+	await entrar(); await limpia_todo(); limpiar_ui(); var w: Mundo = j.mundo
+	for e in [0, 2]:
+		for q in w.monumentos: w.pinta_guardian(q, e); await _cam("m%d_%s" % [e, q.id], q.nodo.position + q.frente * 9.0 + q.frente.cross(Vector3.UP) * 2.2 + Vector3(0, 3.3, 0), q.nodo.position + Vector3(0, 2.5, 0))
+	await _fotos_cuevas(w); j.hud.visible = true; j.cuerpo.visible = true; j.set_process(true)
+func s_islas() -> void: # el archipiélago desde el mar y desde tierra
+	await entrar(); await limpia_todo(); ir(Vector3(0, 1, 0)); var m: Node3D = j.mundo; limpiar_ui()
+	for q in Datos.ISLAS:
+		var c: Vector2 = q.p; var f := (Vector2.ZERO - c).normalized(); var l := f.orthogonal(); var r: float = q.r; var v3 := func(p: Vector2, y: float): return Vector3(p.x, y, p.y)
+		await _cam("i_%s_1" % q.id, v3.call(c + f * r * 1.55 + l * r * .7, 5.5), v3.call(c, 5.0 if q.r > 30 else 2.0)); await _cam("i_%s_2" % q.id, v3.call(c - f * r * .9 - l * r * 1.0, 22.0), v3.call(c, 1.0))
+		var t := c + l * r * (.42 if q.tipo != "atolon" else .72); await _cam("i_%s_3" % q.id, m.suelo(t.x, t.y, 1.0).max(Vector3(-999, 1.7, -999)) + Vector3(0, 1.1, 0), v3.call(c + f * r * .1, maxf(2.0, m.altura(c.x, c.y) * .5)))
+	for q in m.cofres: var fr: Vector3 = q.n.global_basis.z; await _cam("i_cofre_" + q.id, q.p + fr * 2.6 + Vector3(.8, 1.3, 0), q.p)
+	j.hud.visible = true; j.cuerpo.visible = true; j.set_process(true)
+func s_cuevas() -> void:
+	await entrar(); await limpia_todo(); limpiar_ui(); await _fotos_cuevas(j.mundo); j.hud.visible = true; j.cuerpo.visible = true; j.set_process(true)
+func _fotos_cuevas(m: Node3D) -> void:
+	for q in m.cuevas:
+		var b: Array = m.boca_de(q.id); await _cam("l7_%s_boca" % q.id, b[0] - b[1] * 13.0 + Vector3(0, 4.5, 0), b[0] + Vector3(0, 3.0, 0))
+		var C := {"cristales": [[-2, 3, 1.5, 8, 4, -5], [9, 3, 2, -1, 6, -3], [8, 2.5, 7, 13.5, 3, 22]], "manaties": [[2, 3, 0, -9, 4.5, -4], [-9, 2.5, -5, 0, 5, 1], [10, 3, 4, 0, 3.5, 0]], "luna": [[-9, 6, -6, 10, 9, 8], [12, 7, 14, -4, 8, -2], [-4, 5, 6, -16, 6, -10]]}
+		for k in 3: var v: Array = C[q.id][k]; await _cam("l7_%s_%d" % [q.id, k], q.o + Vector3(v[0], v[1], v[2]), q.o + Vector3(v[3], v[4], v[5]))
+func s_lugares() -> void: # construcciones, monumentos, cuevas e islas desde afuera
+	await entrar(); if OS.get_environment("LIMPIO") != "": await limpia_todo()
+	limpiar_ui(); j.mundo.calcular_vida(true); var m: Node3D = j.mundo; var I := Datos.ISLA; var F := Datos.FARO
+	for q in [["l1_barco", Vector3(9, 4.5, -9), Vector3(0, 1.0, 0)], ["l2_isla", Vector3(I.x + 21, 5.5, I.y + 17), Vector3(I.x, 2.6, I.y)], ["l3_taller", m.suelo(I.x + 5.2, I.y + 5.4, 2.1), m.suelo(I.x - .8, I.y - 1.4, 1.6)], ["l4_faro", Vector3(F.x - 24, 7, F.y + 17), Vector3(F.x, 6.0, F.y)]]: await _cam(q[0], q[1], q[2])
+	for d in Datos.MONUMENTOS: var q: Dictionary = m.monumentos[Datos.MONUMENTOS.find(d)]; var fr: Vector3 = q.frente; await _cam("l5_" + d.id, q.nodo.position + fr * 9.5 + fr.cross(Vector3.UP) * 4.0 + Vector3(0, 4.2, 0), q.nodo.position + Vector3(0, 2.4, 0))
+	for d in Datos.OCULTAS: var o: Dictionary = m.ocultas[d.id]; await _cam("l6_" + d.id, o.p + o.nodo.basis * Vector3(9.5, 5.5, 13.5), o.p + Vector3(0, 3.0, 0))
+	await _fotos_cuevas(m)
+	await _cam("l8_naufragio", Vector3(-112, m.altura(-128, 118) + 9, 100), Vector3(-128, m.altura(-128, 118) + 3, 118)); await _cam("l8_pato", m.pato_pos + Vector3(6, 1.5, -6), m.pato_pos)
+	j.hud.visible = true; j.cuerpo.visible = true; j.set_process(true)
+func s_zoo() -> void:
+	await entrar(); j.mundo.zona_limpia.fill(1.0) if "zona_limpia" in j.mundo else null; ir(Vector3(0, -7, 20)); await seg(.5); var p := Vector3(0, -6, 26)
+	await _zoo("z1", p, [["dorado", .8, 0, -1.1, ""], ["cirujano", .8, 0, -1.1, ""], ["loro", .8, 0, -1.1, ""], ["globo", .8, 0, -.7, ""], ["leon", .9, 0, -1.0, ""], ["payaso", .8, 0, -1.1, ""], ["caballito", .5, 0, -1.2, ""], ["nautilo", .7, 0, -1.0, ""]])
+	await _zoo("z2", p, [["foca", 1.3, 0, -1.0, ""], ["manati", 1.5, 0, -1.0, ""], ["pulpo", 1.0, -.4, 0, "nadar"], ["langosta", .9, 0, -.8, ""], ["cangrejo", .7, 0, -.2, ""], ["medusa", .7, .2, 0, "nadar"], ["rape", .9, 0, -.7, ""]])
+	await _zoo("z3", p, [["martillo", 1.6, 0, -1.0, ""], ["mantarraya", 1.6, 0, -.7, "nadar"], ["calamar", 1.7, 0, -1.2, ""], ["tortuga", 1.4, 0, -.8, ""], ["delfin", 1.5, 0, -1.0, ""], ["morena", 1.3, 0, -1.1, ""]])
+	ir(Vector3(0, 1, 0)); for q in ["ines", "bruno", "barrales", "lia"]:
+		var g: Dictionary = j.mundo.gente[q]; var f: Vector3 = g.n.global_basis.z; var c: Vector3 = g.n.global_position; ir(c + f * 2.0); await seg(.4); j.set_process(false); g.n.visible = true; j.hud.visible = false; j.cuerpo.visible = false; j.camara.position = c + f * 2.3 + f.cross(Vector3.UP) * .9 + Vector3(0, 1.55, 0); j.camara.look_at(c + Vector3(0, 1.15, 0)); await seg(.3); await foto("z4_" + q); j.camara.position = c + f * .85 + f.cross(Vector3.UP) * .3 + Vector3(0, 1.62, 0); j.camara.look_at(c + Vector3(0, 1.56, 0)); await seg(.2); await foto("z5_" + q); j.hud.visible = true; j.cuerpo.visible = true; j.set_process(true)

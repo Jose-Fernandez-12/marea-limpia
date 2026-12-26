@@ -24,9 +24,15 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1
+mesh_lod/lod_change/threshold_pixels=3.0
 environment/defaults/default_clear_color=Color(0.09, 0.55, 0.63, 1)
 
 [shader_globals]
+
+niebla={
+"type": "vec4",
+"value": Vector4(0.1, 0.4, 0.5, 0.017)
+}
 foco={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
