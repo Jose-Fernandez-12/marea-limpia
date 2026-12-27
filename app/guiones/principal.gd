@@ -513,8 +513,8 @@ func _mov_superficie(dt: float, e: Vector3, vmax: float) -> void:
 	var f2 := Vector3(sin(cam_g), 0, cos(cam_g)); var der := Vector3(-cos(cam_g), 0, sin(cam_g))
 	var q := (f2 * e.z + der * e.x * .85).limit_length(1) * vmax * .92
 	vel = vel.lerp(q, 1 - exp(-dt * 4.2)); pos.x += vel.x * dt; pos.z += vel.z * dt
-	var ola := sin(tiempo * 2.1 + pos.x * .25 + pos.z * .2) * .07
-	pos.y = lerpf(pos.y, clampf(ola + .03, -.15, .25), minf(1, dt * 6.5))
+	var ola := sin(tiempo * 2.1 + pos.x * .25 + pos.z * .2) * .045
+	pos.y = lerpf(pos.y, clampf(ola + .02, -.10, .14), minf(1, dt * 6.5))
 	_choques_horizontales(); _limitar_mundo()
 	var su_raw := mundo.altura(pos.x, pos.z)
 	if su_raw > -.15:
@@ -590,12 +590,12 @@ func _postura(dt: float) -> void:
 	if not uso.is_empty() or (modo == "charla" and estado_mov in ["agua", "superficie"]):
 		var ob: Vector3 = uso.p - pos if not uso.is_empty() else Vector3(sin(giro), 0, cos(giro))
 		if Vector2(ob.x, ob.z).length() > .3: giro = lerp_angle(giro, atan2(ob.x, ob.z), minf(1, dt * 8))
-		var pie := estado_mov in ["tierra", "barco"]
-		inc = lerpf(inc, clampf(ob.normalized().y, -.7, .7) * .6 if not pie else 0.0, minf(1, dt * 5)); buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0 if pie else .25, minf(1, dt * 6)); _roll = lerpf(_roll, 0.0, minf(1, dt * 6))
-		buzo.position = Vector3.ZERO if pie else Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, -.92, 0)
-		cuerpo.position = pos + (Vector3.ZERO if pie else Vector3(0, sin(tiempo * 1.5) * .06, 0)); cuerpo.rotation = Vector3(-inc, giro, 0)
+		var pie := estado_mov in ["tierra", "barco"]; var sup := estado_mov == "superficie"
+		inc = lerpf(inc, 0.0 if pie or sup else clampf(ob.normalized().y, -.7, .7) * .6, minf(1, dt * 5)); buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0 if pie else (.14 if sup else .25), minf(1, dt * 6)); _roll = lerpf(_roll, 0.0, minf(1, dt * 6))
+		buzo.position = Vector3.ZERO if pie else Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, -1.46 if sup else -.92, 0)
+		cuerpo.position = pos + (Vector3.ZERO if pie else Vector3(0, sin(tiempo * 1.5) * (.03 if sup else .06), 0)); cuerpo.rotation = Vector3(-inc, giro, 0)
 		if not uso.is_empty(): _clip(uso.anim, .15, 1.0)
-		else: _clip("flotar", .2, .8)
+		else: _clip("superficie" if sup else "flotar", .2, .8)
 		burbujas.position = cuerpo.global_transform * (buzo.transform * _boca_buzo()); return
 	# Movimientos del buzo moderno: se inclina hacia donde nada, rola en las curvas y patalea según la velocidad.
 	var en_pie := estado_mov in ["tierra", "barco"]
@@ -615,13 +615,15 @@ func _postura(dt: float) -> void:
 		if v > .45: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 7))
 		inc = lerpf(inc, 0.0, minf(1, dt * 6))
 		_roll = lerpf(_roll, clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.38, .38) * -k if v > .45 else 0.0, minf(1, dt * 6))
-		var ac := smoothstep(.12, .7, k)
-		buzo.rotation.x = lerp_angle(buzo.rotation.x, lerpf(.08, .65, ac), minf(1, dt * 6))
-		buzo.position = buzo.position.lerp(Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, lerpf(-1.32, -1.04, ac), 0), minf(1, dt * 8))
-		cuerpo.position = pos + Vector3(0, sin(tiempo * 2.0) * .05, 0)
+		var ac := smoothstep(.15, .38, k); var nad_sup := ac > .5
+		buzo.rotation.x = lerp_angle(buzo.rotation.x, 1.25 if nad_sup else lerpf(.12, .26, ac * 2.0), minf(1, dt * 6.5))
+		var t_p := smoothstep(.2, 1.25, buzo.rotation.x)
+		var obj_pos := Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, lerpf(-1.46, -1.28, t_p), 0) + Vector3(0, lerpf(0.0, -.10, t_p), 0)
+		buzo.position = buzo.position.lerp(obj_pos, minf(1, dt * 9))
+		cuerpo.position = pos + Vector3(0, sin(tiempo * 1.9) * lerpf(.025, .012, t_p), 0)
 		cuerpo.rotation = Vector3(0.0, giro, _roll)
-		if ac > .45: _clip("crol", .45, .75 + k * .45)
-		else: _clip("superficie", .4, .9 + k * .4)
+		if nad_sup: _clip("crol", .4, .78 + k * .44)
+		else: _clip("superficie", .35, .9 + k * .35)
 	else:
 		if v > .45:
 			giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 6.5)); inc = lerpf(inc, asin(clampf(vel.y / v, -1, 1)) * .82, minf(1, dt * 5.2))
