@@ -199,7 +199,7 @@ func _montar_buzo(g: String) -> void:
 	if buzo != null: cuerpo.remove_child(buzo); buzo.queue_free()
 	buzo = mundo.personaje("buzo_" + gen); cuerpo.add_child(buzo); genero_buzo = gen
 	anim = buzo.find_children("*", "AnimationPlayer", true, false)[0]; anim.play("flotar")
-	for c in ["recoger", "golpe"]: if anim.has_animation(c): anim.get_animation(c).loop_mode = Animation.LOOP_NONE
+	for c in ["recoger", "golpe", "saltar", "aterrizar"]: if anim.has_animation(c): anim.get_animation(c).loop_mode = Animation.LOOP_NONE
 	mats_buzo.clear(); aletas_buzo = null
 	for m in buzo.find_children("aletas*", "MeshInstance3D", true, false): aletas_buzo = m
 	vivo = CuerpoVivo.new(); buzo.find_children("*", "Skeleton3D", true, false)[0].add_child(vivo)
@@ -528,7 +528,7 @@ func _mov_superficie(dt: float, e: Vector3, vmax: float) -> void:
 
 # En tierra se camina; con la palanca a fondo un momento, se trota. Las velocidades son las de los clips (blender/caminata.py): así los pies no patinan.
 const V_ANDAR := 1.8; const V_TROTE := 4.4
-var trote := 0.0; var t_andar := 0.0
+var trote := 0.0; var t_andar := 0.0; var t_aterriza := 0.0
 func _paso_tierra(dt: float, e: Vector3, trota := true) -> float:
 	var f := Vector2(e.x * .85, e.z).length(); t_andar = t_andar + dt if f > .8 and trota else 0.0
 	trote = move_toward(trote, 1.0 if t_andar > .9 else 0.0, dt * (1.6 if t_andar > .9 else 3.0)); return lerpf(V_ANDAR * 1.15, V_TROTE, smoothstep(0.0, 1.0, trote))
@@ -539,11 +539,15 @@ func _mov_tierra(dt: float, e: Vector3, vmax: float) -> void:
 	vel = vel.lerp(q, 1 - exp(-dt * 9.5)); pos.x += vel.x * dt; pos.z += vel.z * dt
 	vel_y_tierra -= 18.0 * dt
 	if en_suelo and e.y > .3:
-		vel_y_tierra = 7.2; en_suelo = false; son.toca("paso")
+		vel_y_tierra = 7.2; en_suelo = false; t_aterriza = 0.0; son.toca("paso")
+		if anim != null and anim.current_animation == "saltar": anim.stop(true)
 	pos.y += vel_y_tierra * dt
 	_choques_horizontales(); _limitar_mundo()
 	var su_raw := mundo.altura(pos.x, pos.z); var su_y := su_raw + .05
 	if pos.y <= su_y:
+		if not en_suelo and vel_y_tierra < -2.6:
+			t_aterriza = clampf(-vel_y_tierra / 26.0, .14, .28); son.toca("paso")
+			if anim != null and anim.current_animation == "aterrizar": anim.stop(true)
 		pos.y = su_y; vel_y_tierra = 0.0; en_suelo = true
 	else: en_suelo = false
 	if en_suelo and Vector2(vel.x, vel.z).length() > .6:
@@ -568,13 +572,17 @@ func _mov_barco(dt: float, e: Vector3, vmax: float) -> void:
 		else: pos.x = 1.12 * (1.0 if pos.x >= 0.0 else -1.0)
 	vel_y_tierra -= 18.0 * dt
 	if en_suelo and e.y > .3:
-		vel_y_tierra = 7.0; en_suelo = false; son.toca("paso")
+		vel_y_tierra = 7.0; en_suelo = false; t_aterriza = 0.0; son.toca("paso")
+		if anim != null and anim.current_animation == "saltar": anim.stop(true)
 	pos.y += vel_y_tierra * dt
 	var cubierta := mundo.barco_cubierta_y()
 	if mundo.sobre_barco(pos):
 		if en_suelo and vel_y_tierra <= 0.0:
 			pos.y = cubierta; vel_y_tierra = 0.0
 		elif pos.y <= cubierta:
+			if not en_suelo and vel_y_tierra < -2.6:
+				t_aterriza = clampf(-vel_y_tierra / 26.0, .14, .28); son.toca("paso")
+				if anim != null and anim.current_animation == "aterrizar": anim.stop(true)
 			pos.y = cubierta; vel_y_tierra = 0.0; en_suelo = true
 		else: en_suelo = false
 		if en_suelo and Vector2(vel.x, vel.z).length() > .6:
@@ -614,17 +622,21 @@ func _postura(dt: float) -> void:
 	var v := (Vector2(vel.x, vel.z).length() if en_pie else vel.length()) if modo == "juego" else 0.0
 	var k := clampf(v / val("aletas"), 0.0, 1.0)
 	if en_pie:
-		if v > .35: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 10))
+		t_aterriza = maxf(0.0, t_aterriza - dt)
+		if v > .35: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * (10 if en_suelo else 6)))
 		inc = lerpf(inc, 0.0, minf(1, dt * 10))
 		var bank := clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.24, .24) * -clampf(v / V_TROTE, 0.0, 1.0) if v > .6 and en_suelo else 0.0
 		_roll = lerpf(_roll, bank, minf(1, dt * 8))
-		buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0, minf(1, dt * 10))
+		buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0 if en_suelo else clampf(-vel_y_tierra * .010, -.06, .08), minf(1, dt * 10))
 		buzo.position = buzo.position.lerp(Vector3.ZERO, minf(1, dt * 10)) # los pies del modelo están en su origen
 		cuerpo.position = pos; cuerpo.rotation = Vector3(0.0, giro, _roll)
-		if vel_y_tierra < -2.2: _clip("caer", .25)
+		if not en_suelo:
+			if vel_y_tierra > -1.0 and anim.has_animation("saltar"): _clip("saltar", .08, 1.0)
+			else: _clip("caer", .22, 1.0)
+		elif t_aterriza > 0.0 and anim.has_animation("aterrizar") and (v < 2.2 or t_aterriza > .14): _clip("aterrizar", .07, 1.35 if v >= 2.2 else 1.05)
 		elif v > (2.7 if anim.current_animation == "correr" else 3.0): _al_paso("correr", v / V_TROTE)
 		elif v > .25: _al_paso("caminar", v / V_ANDAR)
-		else: _clip("quieto", .35)
+		else: _clip("quieto", .32)
 	elif estado_mov == "superficie":
 		if v > .45: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 7))
 		inc = lerpf(inc, 0.0, minf(1, dt * 6))

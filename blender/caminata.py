@@ -36,6 +36,46 @@ def pierna(w, M, a0, tal, bola):
 def ciclo_alza(w, T, K):
     K = [(T, 0.)]+list(K)+[(1., 0.)]; i = max(k for k in range(len(K)-1) if K[k][0] <= w); m = lambda k: 0 if k in (0, len(K)-1) else (K[k+1][1]-K[k-1][1])/(K[k+1][0]-K[k-1][0]); h = K[i+1][0]-K[i][0]; t = (w-K[i][0])/h
     return K[i][1]*(2*t**3-3*t*t+1)+m(i)*h*(t**3-2*t*t+t)+K[i+1][1]*(3*t*t-2*t**3)+m(i+1)*h*(t**3-t*t)
+def suave_claves(u, K): # interpolación suave (no cíclica) entre claves (u, valor) en [0, 1]
+    K = sorted(K)
+    if u <= K[0][0]: return K[0][1]
+    if u >= K[-1][0]: return K[-1][1]
+    i = max(k for k in range(len(K)-1) if K[k][0] <= u)
+    (x0, a), (x1, b) = K[i], K[i+1]; t = (u-x0)/(x1-x0); t = t*t*(3-2*t)
+    return a+(b-a)*t
+def pose_aire(nom, u, a0):
+    """Devuelve (pelvis_offset, tor_dict, pies_meta, brazos_cfg, clav_cfg) para saltar, caer y aterrizar."""
+    K = suave_claves
+    if nom == 'saltar':
+        py = K(u, [(0, -.11), (.15, .03), (.45, .02), (.80, -.01), (1, -.02)])
+        tr = K(u, [(0, 18), (.16, 7), (.45, 11), (.80, 13), (1, 14)])
+        tw = K(u, [(0, 8), (.20, -7), (.55, -5), (1, -3)])
+        tor = {'pelvis': euler(tr*.35, tw*.5, 2.5*K(u, [(0, 0), (.25, 1), (1, .2)])), 'espalda1': euler(tr*.22, -tw*.3, 0), 'espalda2': euler(tr*.22, -tw*.4, 0), 'pecho': euler(tr*.21, -tw*.5, -2.0*K(u, [(0, 0), (.25, 1), (1, .2)])), 'cuello': euler(-tr*.42, tw*.4, 0), 'cabeza': euler(-tr*.48+K(u, [(0, 4), (.25, -4), (1, 2)]), tw*.3, 0)}
+        pL = (K(u, [(0, .14), (.18, .28), (.55, .24), (1, .16)]), K(u, [(0, .12), (.20, .42), (.55, .36), (1, .22)]), K(u, [(0, -10), (.20, -24), (.65, -18), (1, -14)]))
+        pR = (K(u, [(0, -.12), (.14, -.22), (.50, -.18), (1, -.11)]), K(u, [(0, a0), (.16, .14), (.50, .28), (1, .19)]), K(u, [(0, -35), (.16, -54), (.55, -36), (1, -24)]))
+        brL = (K(u, [(0, -26), (.22, 34), (.60, 28), (1, 22)]), K(u, [(0, 56), (.24, 72), (.60, 62), (1, 56)]), K(u, [(0, .28), (.28, .44), (1, .48)]), K(u, [(0, .06), (.30, .12), (1, .16)]))
+        brR = (K(u, [(0, 30), (.20, 58), (.58, 36), (1, 26)]), K(u, [(0, 74), (.22, 86), (.58, 66), (1, 58)]), K(u, [(0, .26), (.26, .40), (1, .48)]), K(u, [(0, -.14), (.28, .08), (1, .16)]))
+        cl = (K(u, [(0, 2), (.22, 10), (.60, 8), (1, 6)]), K(u, [(0, 4), (.22, 12), (.60, 8), (1, 6)]))
+        return np.array([0., py, 0.]), tor, {'L': pL, 'R': pR}, {'L': brL, 'R': brR}, {'L': cl[0], 'R': cl[1]}
+    if nom == 'caer':
+        s1, c1 = S(u), C(u)
+        py = -.02+.016*s1; tr = 14.+2.2*s1; tw = 4.5*c1
+        tor = {'pelvis': euler(tr*.36, tw*.5, 2.0*s1), 'espalda1': euler(tr*.22, -tw*.3, -1.0*s1), 'espalda2': euler(tr*.22, -tw*.4, -1.0*s1), 'pecho': euler(tr*.20, -tw*.5, -1.2*s1), 'cuello': euler(-tr*.42, tw*.35, 0), 'cabeza': euler(-tr*.46+2.0*c1, tw*.3, 0)}
+        pL = (.16+.04*s1, .22+.04*c1, -14.+5.*s1); pR = (-.11-.04*s1, .19-.04*c1, -24.-5.*s1)
+        brL = (22.+8.*s1, 56.+7.*c1, .48+.04*s1, .16+.04*c1); brR = (26.-8.*s1, 58.-7.*c1, .48-.04*s1, .16-.04*c1)
+        return np.array([0., py, 0.]), tor, {'L': pL, 'R': pR}, {'L': brL, 'R': brR}, {'L': 6.+2.*s1, 'R': 6.-2.*s1}
+    # aterrizar: amortiguación profunda de rodillas y rebote elástico a postura lista
+    py = K(u, [(0, -.04), (.28, -.21), (.44, -.19), (.78, -.05), (1, -.01)])
+    tr = K(u, [(0, 12), (.30, 23), (.52, 17), (.82, 5), (1, 2)])
+    tor = {'pelvis': euler(tr*.38, 2.0*K(u, [(0, 1), (.4, .5), (1, 0)]), 0), 'espalda1': euler(tr*.22, 0, 0), 'espalda2': euler(tr*.22, 0, 0), 'pecho': euler(tr*.18, -2.0*K(u, [(0, 1), (.4, .5), (1, 0)]), 0), 'cuello': euler(-tr*.42, 0, 0), 'cabeza': euler(-tr*.52, 0, 0)}
+    pL = (.08, a0, 0.); pR = (-.08, a0, 0.)
+    br = K(u, [(0, 20), (.30, -24), (.62, -10), (1, 0)])
+    cd = K(u, [(0, 56), (.30, 44), (.65, 30), (1, 20)])
+    ab = K(u, [(0, .42), (.30, .38), (.68, .26), (1, .20)])
+    lt = K(u, [(0, .14), (.30, .12), (1, .04)])
+    cl = K(u, [(0, 6), (.30, -4), (1, 0)])
+    return np.array([0., py, 0.]), tor, {'L': pL, 'R': pR}, {'L': (br, cd, ab, lt), 'R': (br, cd, ab, lt)}, {'L': cl, 'R': cl}
+SALTO = {'saltar': .46, 'caer': .56, 'aterrizar': .32}
 def hacer(ruta):
     b = open(ruta, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20+n]); bi = bytearray(b[28+n:]); ex = j['asset'].setdefault('extras', {}); an = ex.get('caminata')
     if an: bi = bi[:an[0]]; j['accessors'] = j['accessors'][:an[1]]; j['bufferViews'] = j['bufferViews'][:an[2]]
@@ -83,6 +123,40 @@ def hacer(ruta):
         def pista(k, ruta_, v, tipo): sa.append({'input': t, 'interpolation': 'LINEAR', 'output': dato(v, tipo)}); ch.append({'sampler': len(sa)-1, 'target': {'node': id_[k], 'path': ruta_}})
         pista('pelvis', 'translation', T, 'VEC3'); [pista(k, 'rotation', Q[k], 'VEC4') for k in H]
         i = [a['name'] for a in j['animations']].index(nom); j['animations'][i] = {'name': nom, 'channels': ch, 'samplers': sa}
+    for nom, dur in SALTO.items():
+        Q = {k: [] for k in H}; T = []
+        for i in range(N+1):
+            u = i/N; D = {None: np.eye(3)}; P = {}; tp, tor, pies_c, br_c, cl_c = pose_aire(nom, u, a0)
+            if nom == 'aterrizar': tp = tp.copy(); tp[1] -= max(0., .916-(l1+l2))*.5
+            meta = {l: (np.array([P0['pie.'+l][0]*(.86 if nom != 'aterrizar' else .95), pies_c[l][1], pies_c[l][0]]), pies_c[l][2]) for l in ('L', 'R')}
+            for k in orden:
+                p = padre(k); l = k[-1]; sg = 1 if l == 'L' else -1; A = D[p]; P[k] = P[p]+A@(P0[k]-P0[p]) if p else P0[k]+tp
+                if k in tor: D[k] = A@tor[k]
+                elif k.startswith('clavicula'): D[k] = A@euler(0, -sg*cl_c[l]*.5, sg*cl_c[l])
+                elif k.startswith('muslo'):
+                    v = meta[l][0]-P[k]; d = np.linalg.norm(v); m = (l1+l2)*.995; d = min(d, m); e = u_(v); c = (l1*l1+d*d-l2*l2)/(2*l1*d); q = np.array([sg*.08, 0, 1.]); q = u_(q-e*(q@e)); rod = P[k]+e*l1*c+q*l1*math.sqrt(max(0, 1-c*c)); D['tob'+l] = P[k]+e*d; D['rod'+l] = rod; D[k] = lleva(A@hijo(k, 'pantorrilla.'+l), u_(rod-P[k]))@A
+                elif k.startswith('pantorrilla'): D[k] = lleva(A@hijo(k, 'pie.'+l), u_(D['tob'+l]-P[k]))@A
+                elif k.startswith('pie'): D[k] = giro('y', sg*6)@giro('x', -meta[l][1])
+                elif k.startswith('punta'): g = meta[l][1]; D[k] = giro('y', sg*6)@giro('x', -g if nom != 'aterrizar' else 0.)
+                elif k.startswith('hombro'): a, _, ab, _ = br_c[l]; D['an'+l] = a; D[k] = lleva(A@hijo(k, 'antebrazo.'+l), u_([sg*ab, -math.cos(rad(a)), math.sin(rad(a))]))@A
+                elif k.startswith('antebrazo'): a0_, cd, _, lt = br_c[l]; a = a0_+cd; D['fa'+l] = a; D[k] = lleva(A@hijo(k, 'mano.'+l), u_([sg*lt, -math.cos(rad(a)), math.sin(rad(a))]))@A
+                elif k.startswith('mano'):
+                    a = rad(D['fa'+l]-8); y = u_([sg*-.04, -math.cos(a), math.sin(a)]); z = np.array([sg*-.25, math.sin(a), math.cos(a)]); z = u_(z-y*(z@y)); D[k] = np.stack([np.cross(y, z), y, z], 1)@G0[k].T
+                else: D[k] = A
+                if k in Q:
+                    q = m2q((D[p]@G0[p]).T@D[k]@G0[k] if p else D[k]@G0[k]); q = -q if Q[k] and Q[k][-1]@q < 0 else q; Q[k].append(q)
+            T.append(P['pelvis'])
+        def dato2(a, tipo, mm=False):
+            a = np.asarray(a, np.float32); bi.extend(b'\0'*(-len(bi) % 4)); j['bufferViews'].append({'buffer': 0, 'byteOffset': len(bi), 'byteLength': a.nbytes}); bi.extend(a.tobytes()); x = {'bufferView': len(j['bufferViews'])-1, 'componentType': 5126, 'count': len(a), 'type': tipo}
+            if mm: x['min'], x['max'] = [float(a.min())], [float(a.max())]
+            j['accessors'].append(x); return len(j['accessors'])-1
+        t = dato2(np.linspace(0, dur, N+1), 'SCALAR', True); sa = []; ch = []
+        def pista2(k, ruta_, v, tipo): sa.append({'input': t, 'interpolation': 'LINEAR', 'output': dato2(v, tipo)}); ch.append({'sampler': len(sa)-1, 'target': {'node': id_[k], 'path': ruta_}})
+        pista2('pelvis', 'translation', T, 'VEC3'); [pista2(k, 'rotation', Q[k], 'VEC4') for k in H]
+        noms = [a['name'] for a in j['animations']]
+        if nom in noms: j['animations'][noms.index(nom)] = {'name': nom, 'channels': ch, 'samplers': sa}
+        else: j['animations'].append({'name': nom, 'channels': ch, 'samplers': sa})
+        print(f"  {nom}: {dur:.2f} s ({len(ch)} pistas)")
     bi.extend(b'\0'*(-len(bi) % 4)); j['buffers'][0]['byteLength'] = len(bi); t = json.dumps(j, separators=(',', ':')).encode(); t += b' '*(-len(t) % 4)
     open(ruta, 'wb').write(struct.pack('<4sII', b'glTF', 2, 28+len(t)+len(bi))+struct.pack('<I4s', len(t), b'JSON')+t+struct.pack('<I4s', len(bi), b'BIN\0')+bi)
 if __name__ == '__main__':
