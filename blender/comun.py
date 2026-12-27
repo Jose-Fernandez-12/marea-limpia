@@ -155,10 +155,10 @@ def animar(nom, n, poses):
             if len(r) > 3: p.location = r[3:]; p.keyframe_insert('location', frame=f)
     t = a.animation_data.nla_tracks.new(); t.name = nom; t.strips.new(nom, 0, ac); a.animation_data.action = None
     for p in a.pose.bones: p.rotation_euler = (0, 0, 0); p.location = (0, 0, 0)
-def exportar(nom, *os_, anim=False):
+def exportar(nom, *os_, anim=False, jpg=False):
     bpy.ops.object.select_all(action='DESELECT'); os_ = os_ or [o for o in bpy.data.objects if o.type in ('MESH', 'ARMATURE')]
     for o in os_: o.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(SALIDA, nom+'.glb'), export_format='GLB', use_selection=True, export_animations=anim, export_yup=True, export_image_format='AUTO', **({'export_animation_mode': 'NLA_TRACKS'} if anim else {})); print('>> glb', nom, os.path.getsize(os.path.join(SALIDA, nom+'.glb'))//1024, 'KB', flush=True)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(SALIDA, nom+'.glb'), export_format='GLB', use_selection=True, export_animations=anim, export_yup=True, export_image_format='JPEG' if jpg else 'AUTO', **({'export_jpeg_quality': 93} if jpg else {}), **({'export_animation_mode': 'NLA_TRACKS'} if anim else {})); print('>> glb', nom, os.path.getsize(os.path.join(SALIDA, nom+'.glb'))//1024, 'KB', flush=True)
 def guardar(nom): bpy.ops.wm.save_as_mainfile(filepath=os.path.join(AQUI, nom+'.blend'), compress=True)
 def foto(nom, vistas=((35, 14), (180, 12), (90, 6)), zoom=1., tam=560, cuadro=None):
     """Renderiza varias vistas en una sola imagen."""

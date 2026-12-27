@@ -14,6 +14,7 @@ var t := 0.0
 var rotulo := ["", "", 0.0, 1.0] # título grande: texto, renglón chico, tiempo, duración
 func rotular(x: String, chico := "", seg := 3.6) -> void: rotulo = [x, chico, seg, seg]
 func _init() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	letra = FontVariation.new(); letra.base_font = ThemeDB.fallback_font; letra.variation_embolden = .55
 	titulo = FontVariation.new(); titulo.base_font = ThemeDB.fallback_font; titulo.variation_embolden = 1.25
@@ -29,7 +30,7 @@ func _centro_minimapa() -> Vector2:
 	return Vector2(m.end.x - r - 12.0, m.position.y + 84.0 + r + 12.0)
 func botones() -> Array:
 	m = margenes(); var d := m.end
-	if j.modo == "puzzle": return [{"id": "salir", "r": Rect2(d.x - 190, m.position.y + 6, 180, 64), "x": "Salir"}, {"id": "deshacer", "r": Rect2(d.x - 190, d.y - 160, 180, 68), "x": "Deshacer"}, {"id": "reiniciar", "r": Rect2(d.x - 190, d.y - 78, 180, 68), "x": "Reiniciar"}] + ([{"id": "girar", "r": Rect2(d.x - 190, d.y - 262, 180, 84), "x": "Girar", "f": true}] if j.puzzle.tipo == "tubos" else [])
+	if j.modo == "puzzle": return [{"id": "salir", "r": Rect2(d.x - 190, m.position.y + 6, 180, 64), "x": "Salir"}, {"id": "deshacer", "r": Rect2(d.x - 190, d.y - 160, 180, 68), "x": "Deshacer"}, {"id": "reiniciar", "r": Rect2(d.x - 190, d.y - 78, 180, 68), "x": "Reiniciar"}].slice(0, 1 if j.puzzle.tipo == "arcade" else 3) + ([{"id": "girar", "r": Rect2(d.x - 190, d.y - 262, 180, 84), "x": "Girar", "f": true}] if j.puzzle.tipo == "tubos" else [])
 	if j.modo != "juego": return []
 	var b := [
 		{"id": "sube", "c": d - Vector2(62, 176), "q": 48.0},
@@ -49,6 +50,15 @@ func boton_en(p: Vector2) -> String:
 		if (b.has("c") and b.c.distance_to(p) < b.q + (4.0 if b.has("mini") else 12.0)) or (b.has("r") and b.r.grow(10).has_point(p)): return b.id
 	return ""
 func _process(dt: float) -> void: t += dt; t_aviso -= dt; rotulo[2] -= dt; queue_redraw()
+# Un círculo es una sola textura teñida: draw_circle crea un polígono nuevo por cuadro y en el teléfono eso cuesta más que todo el mar.
+static var _tex_disco: ImageTexture
+static func _hacer_disco() -> ImageTexture:
+	var n := 128; var im := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n: for x in n: im.set_pixel(x, y, Color(1, 1, 1, clampf(n * .5 - 1.0 - Vector2(x + .5 - n * .5, y + .5 - n * .5).length(), 0, 1)))
+	im.generate_mipmaps(); return ImageTexture.create_from_image(im)
+func _disco(p: Vector2, r: float, c: Color, _lleno := true, _ancho := -1.0, _suave := true) -> void:
+	if _tex_disco == null: _tex_disco = _hacer_disco()
+	var q := r * 64.0 / 62.5; draw_texture_rect(_tex_disco, Rect2(p - Vector2(q, q), Vector2(q, q) * 2), false, c)
 func _caja(r: Rect2, c: Color, q := 18) -> void:
 	var s := StyleBoxFlat.new(); s.bg_color = c; s.set_corner_radius_all(q); s.corner_detail = 10; draw_style_box(s, r)
 func _txt(p: Vector2, x: String, n: int, c := ESPUMA, f: Font = null, ancho := -1.0, al := HORIZONTAL_ALIGNMENT_LEFT) -> void:
@@ -75,45 +85,51 @@ func _draw() -> void:
 		var z: Dictionary = j.puzzle.reto; var k := mini(j.puzzle.sala, z.salas.size() - 1)
 		draw_multiline_string(titulo, iz + Vector2(4, 40), z.nombre, 0, an, 30, -1, ESPUMA)
 		draw_multiline_string(letra, iz + Vector2(4, 128), ("Sala %d de %d. " % [k + 1, z.salas.size()] if z.salas.size() > 1 else "") + z.salas[k].pista, 0, an, 23, -1, ESPUMA)
+		if j.puzzle.tipo == "espejos": draw_multiline_string(titulo, iz + Vector2(4, 330), "Cristales %d/%d" % [j.puzzle.prendidos, j.puzzle.n.cristales.size()], 0, an, 26, -1, SOL)
+		if j.puzzle.tipo == "arcade": draw_multiline_string(titulo, iz + Vector2(4, 330), ("Puntos %d/%d" % [j.puzzle.puntos, j.puzzle.meta] if j.puzzle.meta > 0 else "Puntos %d\nRécord %d" % [j.puzzle.puntos, maxi(j.est.record, j.puzzle.puntos)]), 0, an, 26, -1, SOL)
 		if j.puzzle.tipo == "corriente": draw_multiline_string(titulo, iz + Vector2(4, 330), "Notas %d/%d" % [j.puzzle.est.juntas.size(), j.puzzle.n.notas.size()], 0, an, 26, -1, SOL)
 	if j.modo == "juego":
 		var o := m.position + Vector2(8, 4); var e: Dictionary = j.est
-		draw_circle(o + Vector2(20, 24), 19, Color("#c98a00"), true, -1, true); draw_circle(o + Vector2(20, 22), 18, SOL, true, -1, true); draw_circle(o + Vector2(20, 22), 11, Color("#ffe98a"), true, -1, true)
+		_disco(o + Vector2(20, 24), 19, Color("#c98a00"), true, -1, true); _disco(o + Vector2(20, 22), 18, SOL, true, -1, true); _disco(o + Vector2(20, 22), 11, Color("#ffe98a"), true, -1, true)
 		var mon := str(int(e.monedas)); _txt(o + Vector2(48, 36), mon, 36, ESPUMA, titulo); var x := 70.0 + titulo.get_string_size(mon, 0, -1, 36).x
 		var tope: float = j.val("bolsa"); _txt(o + Vector2(x, 20), "Bolsa %d/%d" % [e.carga, tope], 20); _caja(Rect2(o + Vector2(x, 28), Vector2(150, 12)), Color(TINTA, .5), 6)
 		if e.carga > 0: _caja(Rect2(o + Vector2(x, 28), Vector2(maxf(12, 150 * e.carga / tope), 12)), CORAL if e.carga >= tope else SOL, 6)
 		var prof := _estado_profundidad()
 		_txt(o + Vector2(x + 172, 36), prof[0], 24, prof[1], titulo if j.pos.y >= -.35 else letra)
 		draw_multiline_string_outline(letra, o + Vector2(2, 78), j.meta_txt, 0, 520, 24, 2, 7, Color(TINTA, .62)); draw_multiline_string(letra, o + Vector2(2, 78), j.meta_txt, 0, 520, 24, 2, ESPUMA)
+		if j.desafios.ocupado(): # cronómetro de la carrera, con la medalla que llevas
+			var ca := Vector2(size.x * .5, 62); var r: float = j.desafios.reloj; var q: Dictionary = j.desafios.act; var me := 3 if r <= q.t[3] else 2 if r <= q.t[2] else 1; var falta: float = clampf(1.0 - r / q.t[me], 0, 1)
+			_caja(Rect2(ca - Vector2(118, 40), Vector2(236, 80)), Color(TINTA, .62), 24); _txt(ca + Vector2(-104, 14), "%.1f" % r, 42, ESPUMA, titulo, 130, HORIZONTAL_ALIGNMENT_CENTER)
+			_disco(ca + Vector2(72, 0), 25, Desafios.COLOR[me], true, -1, true); draw_arc(ca + Vector2(72, 0), 30, -PI * .5, -PI * .5 + TAU * falta, 40, ESPUMA, 5, true); _txt(ca + Vector2(47, 9), "%d/%d" % [j.desafios.i_aro - 1, q.pts.size() - 1], 21, TINTA, titulo, 50, HORIZONTAL_ALIGNMENT_CENTER)
 		if j.alerta > .02: # te están viendo
-			var ca := Vector2(size.x * .5, 58); draw_arc(ca, 34, 0, TAU, 40, Color(TINTA, .6), 10, true); draw_arc(ca, 34, -PI * .5, -PI * .5 + TAU * j.alerta, 40, CORAL, 9, true); draw_circle(ca, 13, CORAL.lerp(Color.WHITE, .4 + .4 * sin(t * 12)), true, -1, true); draw_rect(Rect2(Vector2.ZERO, size), Color(CORAL, .28 * j.alerta))
+			var ca := Vector2(size.x * .5, 58); draw_arc(ca, 34, 0, TAU, 40, Color(TINTA, .6), 10, true); draw_arc(ca, 34, -PI * .5, -PI * .5 + TAU * j.alerta, 40, CORAL, 9, true); _disco(ca, 13, CORAL.lerp(Color.WHITE, .4 + .4 * sin(t * 12)), true, -1, true); draw_rect(Rect2(Vector2.ZERO, size), Color(CORAL, .28 * j.alerta))
 		if not j.uso.is_empty():
-			var cu := size * Vector2(.5, .74); var fr: float = clampf(j.uso.t / j.uso.dur, 0, 1); draw_circle(cu, 38, Color(TINTA, .5), true, -1, true); draw_arc(cu, 38, -PI * .5, -PI * .5 + TAU * fr, 40, SOL, 9, true)
+			var cu := size * Vector2(.5, .74); var fr: float = clampf(j.uso.t / j.uso.dur, 0, 1); _disco(cu, 38, Color(TINTA, .5), true, -1, true); draw_arc(cu, 38, -PI * .5, -PI * .5 + TAU * fr, 40, SOL, 9, true)
 		for q in marcas:
 			if q.get("sos", false):
 				var pulso := .5 + .5 * sin(t * 6.5)
 				draw_arc(q.p, 24.0 + pulso * 9.0, 0, TAU, 32, Color(SOL, .75 - pulso * .45), 3.2, true)
-				draw_circle(q.p, 24, Color.WHITE, true, -1, true)
-				draw_circle(q.p, 21.5, CORAL, true, -1, true)
+				_disco(q.p, 24, Color.WHITE, true, -1, true)
+				_disco(q.p, 21.5, CORAL, true, -1, true)
 				_txt(q.p + Vector2(-22, 6), "SOS", 17, Color.WHITE, titulo, 44, HORIZONTAL_ALIGNMENT_CENTER)
 				if q.d != "": _txt(q.p + Vector2(-50, 44), q.d, 19, ESPUMA, letra, 100, HORIZONTAL_ALIGNMENT_CENTER)
 			elif q.get("sonar", false):
-				draw_circle(q.p, 16, Color(TINTA, .65), true, -1, true)
+				_disco(q.p, 16, Color(TINTA, .65), true, -1, true)
 				draw_arc(q.p, 17, 0, TAU, 24, CIAN, 2.8, true)
 				_txt(q.p + Vector2(-16, 7), q.x, 20, CIAN, titulo, 32, HORIZONTAL_ALIGNMENT_CENTER)
 				if q.d != "": _txt(q.p + Vector2(-46, 36), q.d, 17, ESPUMA, letra, 92, HORIZONTAL_ALIGNMENT_CENTER)
 			else:
-				draw_circle(q.p, 21, q.c, true, -1, true); _txt(q.p + Vector2(-20, 9), q.x, 25, Color.WHITE if q.c == CORAL else TINTA, titulo, 40, HORIZONTAL_ALIGNMENT_CENTER)
+				_disco(q.p, 21, q.c, true, -1, true); _txt(q.p + Vector2(-20, 9), q.x, 25, Color.WHITE if q.c == CORAL else TINTA, titulo, 40, HORIZONTAL_ALIGNMENT_CENTER)
 				if q.d != "": _txt(q.p + Vector2(-50, 42), q.d, 19, ESPUMA, letra, 100, HORIZONTAL_ALIGNMENT_CENTER)
 		var c: Vector2 = j.pal_o if j.pal_id >= 0 else Vector2(m.position.x + 122, m.end.y - 122); var al := 1.0 if j.pal_id >= 0 else (.55 + .3 * sin(t * 4) if guia else .35)
-		draw_circle(c, 78, Color(TINTA, .22 * al), true, -1, true); draw_arc(c, 78, 0, TAU, 48, Color(ESPUMA, .55 * al), 4, true); draw_circle(c + j.pal_v * 60, 34, Color(ESPUMA, .85 * al), true, -1, true)
+		_disco(c, 78, Color(TINTA, .22 * al), true, -1, true); draw_arc(c, 78, 0, TAU, 48, Color(ESPUMA, .55 * al), 4, true); _disco(c + j.pal_v * 60, 34, Color(ESPUMA, .85 * al), true, -1, true)
 	for b in bs:
 		var on: bool = pres.has(b.id)
 		if b.has("mini"):
 			_dibujar_minimapa(b.c, b.q, on)
 		elif b.has("c"):
 			var activo_sonar: bool = b.id == "sonar" and j.t_sonar > 0.0
-			draw_circle(b.c, b.q, Color(MAR if (on or activo_sonar) else TINTA, .88 if (on or activo_sonar) else .52), true, -1, true)
+			_disco(b.c, b.q, Color(MAR if (on or activo_sonar) else TINTA, .88 if (on or activo_sonar) else .52), true, -1, true)
 			if activo_sonar:
 				var frac := clampf(j.t_sonar / 14.0, 0.0, 1.0)
 				draw_arc(b.c, b.q + 3.0, -PI * .5, -PI * .5 + TAU * frac, 32, CIAN, 4.0, true)
@@ -139,20 +155,20 @@ func _dibujar_minimapa(c: Vector2, R: float, on: bool) -> void:
 		var d := Vector2(-(w2.x - p_jug.x), -(w2.y - p_jug.y)) * esc
 		return c + d
 	# Fondo radar oceánico
-	draw_circle(c, R + 2.5, Color(TINTA, .75), true, -1, true)
-	draw_circle(c, R, Color("#114b5e", .88) if not on else Color("#186a82", .92), true, -1, true)
+	_disco(c, R + 2.5, Color(TINTA, .75), true, -1, true)
+	_disco(c, R, Color("#114b5e", .88) if not on else Color("#186a82", .92), true, -1, true)
 	draw_arc(c, R * .52, 0, TAU, 32, Color(ESPUMA, .16), 1.4, true)
 	# Terreno clave: Isla Coralina y Hoya Azul (sin salir del marco circular)
-	for isla in [Datos.ISLA, Datos.FARO]:
-		var pi: Vector2 = a_mini.call(isla)
-		var ri := clampf(14.0 * esc, 6.0, 17.0)
+	for o in Datos.ISLAS:
+		var pi: Vector2 = a_mini.call(o.p)
+		var ri := clampf((14.0 if o.tipo == "loma" else o.r * .52) * esc, 6.0, 30.0)
 		if pi.distance_to(c) + ri < R - 1.5:
-			draw_circle(pi, ri, Color("#e8cf86", .85), true, -1, true)
-			draw_circle(pi, ri * .6, Color("#4cb664", .9), true, -1, true)
+			_disco(pi, ri, Color("#e8cf86", .85), true, -1, true)
+			_disco(pi, ri * .6, Color("#6b625d" if o.tipo == "volcan" else "#57c9c0" if o.tipo == "atolon" else "#4cb664", .9), true, -1, true)
 	var ph: Vector2 = a_mini.call(Datos.HOYA)
 	var rh := clampf(16.0 * esc, 7.0, 19.0)
 	if ph.distance_to(c) + rh < R - 1.5:
-		draw_circle(ph, rh, Color("#0c285e", .72), true, -1, true)
+		_disco(ph, rh, Color("#0c285e", .72), true, -1, true)
 		draw_arc(ph, rh, 0, TAU, 24, Color("#56b8ff", .5), 1.5, true)
 	# Barrido animado del sonar
 	if sonar_on:
@@ -164,24 +180,24 @@ func _dibujar_minimapa(c: Vector2, R: float, on: bool) -> void:
 	for q in j.mundo.basura_cerca(j.pos, r_bas):
 		var d2 := Vector2(-(q.p.x - p_jug.x), -(q.p.z - p_jug.y))
 		if d2.length_squared() > r_bas * r_bas: continue
-		draw_circle(c + d2 * esc, 2.3 if sonar_on else 1.8, col_bas, true, -1, true)
+		_disco(c + d2 * esc, 2.3 if sonar_on else 1.8, col_bas, true, -1, true)
 	# Línea de ruta o meta activa
 	var wp = j.ruta_fija.p if j.ruta_fija != null else j.meta_p
 	if wp != null:
 		var dw := Vector2(-(wp.x - p_jug.x), -(wp.z - p_jug.y)) * esc
 		var dest := c + dw.limit_length(R - 6.0)
 		draw_line(c, dest, Color(SOL, .78), 2.0, true)
-		draw_circle(dest, 3.6, SOL, true, -1, true)
+		_disco(dest, 3.6, SOL, true, -1, true)
 	# Hitos (Barco, Isla, Mural) sujetos al borde del radar
 	var hito := func(w2: Vector2, txt: String, col: Color, txt_col: Color):
 		var d := Vector2(-(w2.x - p_jug.x), -(w2.y - p_jug.y)) * esc
 		var pt := c + d.limit_length(R - 8.0)
-		draw_circle(pt, 7.2, TINTA, true, -1, true)
-		draw_circle(pt, 6.0, col, true, -1, true)
+		_disco(pt, 7.2, TINTA, true, -1, true)
+		_disco(pt, 6.0, col, true, -1, true)
 		draw_string(titulo, pt + Vector2(-6, 4.5), txt, HORIZONTAL_ALIGNMENT_CENTER, 12, 11, txt_col)
 	hito.call(Vector2.ZERO, "B", Color.WHITE, TINTA)
-	hito.call(Datos.ISLA, "I", Color("#5ed47b"), TINTA)
-	hito.call(Datos.FARO, "F", Color("#ffb3a6"), TINTA)
+	for o in Datos.ISLAS: # las nuevas solo se marcan de cerca o si ya las pisaste
+		if o.tipo == "loma" or j.est.islas.has(o.id) or p_jug.distance_to(o.p) < 95.0: hito.call(o.p, o.letra, Color(o.color), TINTA)
 	# Zonas ocultas: rombo con su letra si ya la descubriste; "?" cian mientras el sonar suena
 	for d in Datos.OCULTAS:
 		var pt: Vector2 = c + (Vector2(-(d.p.x - p_jug.x), -(d.p.y - p_jug.y)) * esc).limit_length(R - 8.0); var n := int(j._oculta(d.id).paso)
@@ -191,7 +207,7 @@ func _dibujar_minimapa(c: Vector2, R: float, on: bool) -> void:
 			draw_colored_polygon(PackedVector2Array([pt + Vector2(0, -rr), pt + Vector2(rr, 0), pt + Vector2(0, rr), pt + Vector2(-rr, 0)]), col)
 			draw_string(titulo, pt + Vector2(-6, 4.5), {"cueva_cristal": "C", "pecio_sur": "P", "santuario": "S"}.get(d.id, "?"), HORIZONTAL_ALIGNMENT_CENTER, 12, 11, TINTA)
 		elif sonar_on and j._cap_actual() >= d.cap:
-			draw_circle(pt, 5.6, Color(TINTA, .8), true, -1, true); draw_arc(pt, 6.2, 0, TAU, 16, CIAN, 1.6, true)
+			_disco(pt, 5.6, Color(TINTA, .8), true, -1, true); draw_arc(pt, 6.2, 0, TAU, 16, CIAN, 1.6, true)
 			draw_string(titulo, pt + Vector2(-5, 4), "?", HORIZONTAL_ALIGNMENT_CENTER, 10, 10, CIAN)
 	# Puntos SOS pulsantes para animales atrapados
 	var pulso := .5 + .5 * sin(t * 7.0)
@@ -202,7 +218,7 @@ func _dibujar_minimapa(c: Vector2, R: float, on: bool) -> void:
 		var dr := Vector2(-(rp.x - p_jug.x), -(rp.z - p_jug.y)) * esc
 		var pt := c + dr.limit_length(R - 7.0)
 		draw_arc(pt, 4.5 + pulso * 3.5, 0, TAU, 16, Color(SOL, .9 - pulso * .4), 1.8, true)
-		draw_circle(pt, 3.8, CORAL, true, -1, true)
+		_disco(pt, 3.8, CORAL, true, -1, true)
 	# Flecha del jugador en el centro
 	var f := Vector2(-sin(j.cam_g), -cos(j.cam_g)).normalized()
 	var s := Vector2(-f.y, f.x)
@@ -221,7 +237,7 @@ func _icono(id: String, c: Vector2) -> void:
 		"baja": l.call([Vector2(-17, -8), Vector2(0, 9), Vector2(17, -8)])
 		"bitacora": for s in [-1, 1]: draw_polyline(PackedVector2Array([c + Vector2(0, -9), c + Vector2(s * 15, -13), c + Vector2(s * 15, 9), c + Vector2(0, 13), c + Vector2(0, -9)]), ESPUMA, 3.5, true)
 		"sonar":
-			draw_circle(c, 4.5, CIAN if j.t_sonar > 0.0 else ESPUMA, true, -1, true)
+			_disco(c, 4.5, CIAN if j.t_sonar > 0.0 else ESPUMA, true, -1, true)
 			draw_arc(c, 12.0, 0, TAU, 24, CIAN if j.t_sonar > 0.0 else ESPUMA, 3.0, true)
 			draw_arc(c, 21.0, -1.1, 1.1, 16, CIAN if j.t_sonar > 0.0 else ESPUMA, 3.0, true)
 			draw_arc(c, 21.0, PI - 1.1, PI + 1.1, 16, CIAN if j.t_sonar > 0.0 else ESPUMA, 3.0, true)
