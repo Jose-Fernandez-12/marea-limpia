@@ -21,7 +21,10 @@ func apuntar(obj: Vector3, desde: Vector3) -> Array:
 func mirar(obj: Vector3, off: Vector3) -> void:
 	var p := obj + off; p.y = maxf(p.y, j.mundo.altura(p.x, p.z) + 1.2); var a := apuntar(obj, p); ir(p, a[0], a[1])
 func saltar_charla() -> void:
-	while j.modo == "charla": j._sig_linea(); await get_tree().process_frame
+	while j.modo in ["charla", "rescate"]:
+		if j.modo == "rescate": j._fin_rescate()
+		else: j._sig_linea()
+		await get_tree().process_frame
 func entrar() -> void: # a jugar, sin prólogo
 	j.est.prologo = true; j.empezar(); await seg(.4); await saltar_charla(); limpiar_ui()
 func pulsa_ui(nom: String) -> bool:
@@ -589,3 +592,52 @@ func s_zoo() -> void:
 	await _zoo("z3", p, [["martillo", 1.6, 0, -1.0, ""], ["mantarraya", 1.6, 0, -.7, "nadar"], ["calamar", 1.7, 0, -1.2, ""], ["tortuga", 1.4, 0, -.8, ""], ["delfin", 1.5, 0, -1.0, ""], ["morena", 1.3, 0, -1.1, ""]])
 	ir(Vector3(0, 1, 0)); for q in ["ines", "bruno", "barrales", "lia"]:
 		var g: Dictionary = j.mundo.gente[q]; var f: Vector3 = g.n.global_basis.z; var c: Vector3 = g.n.global_position; ir(c + f * 2.0); await seg(.4); j.set_process(false); g.n.visible = true; j.hud.visible = false; j.cuerpo.visible = false; j.camara.position = c + f * 2.3 + f.cross(Vector3.UP) * .9 + Vector3(0, 1.55, 0); j.camara.look_at(c + Vector3(0, 1.15, 0)); await seg(.3); await foto("z4_" + q); j.camara.position = c + f * .85 + f.cross(Vector3.UP) * .3 + Vector3(0, 1.62, 0); j.camara.look_at(c + Vector3(0, 1.56, 0)); await seg(.2); await foto("z5_" + q); j.hud.visible = true; j.cuerpo.visible = true; j.set_process(true)
+func s_rescates() -> void: # cada animal se ve salir de la red y sigue ahí después
+	await entrar(); ocultas_hechas(2); j._mostrar_rescates_ocultos(); j.est.paso = 1; for k in Datos.HERRAMIENTAS: j.est.herramientas.append(k)
+	j.est.traje = 3; for m in j.mundo.muros: m.vivo = false; m.n.visible = false
+	var w: Mundo = j.mundo; var solo := OS.get_environment("SOLO")
+	for r in w.rescates:
+		var n: String = r.id.trim_prefix("rescate_"); if solo != "" and not n in solo.split(","): continue
+		var p0: Vector3 = r.p0; var p := p0
+		for i in 24: # un lugar natural desde donde llegar
+			var a := i * 2.4; p = p0 + Vector3(cos(a) * 3.4, .3, sin(a) * 3.4); if r.en_superficie: p.y = -.9
+			if w._cabe(p, .9, w.dentro_de_cueva(p0) > .5) or r.en_superficie: break
+		var g := atan2(p0.x - p.x, p0.z - p.z); ir(p, g); await seg(.7); limpiar_ui(); await foto("s_%s_0" % n)
+		j._liberar_ya(r); ver(n + ": empieza la escena", j.modo == "rescate"); var visto := 0; var total := 0; var k := 1; var mal := 0; var t0: float = j.tiempo
+		while j.modo == "rescate":
+			await get_tree().process_frame; var a: Vector3 = w.pos_animal(r); total += 1
+			if j.salvado.is_empty(): break
+			if j.camara.is_position_in_frustum(a) and j._tapado(j.camara.global_position, a) == 0.0: visto += 1
+			if w.en_roca(a, .2): mal += 1
+			if k < 5 and j.tiempo - t0 > [0.0, .5, 1.9, 3.6, 5.8][k]: await foto("s_%s_%d" % [n, k]); k += 1
+		ver(n + ": se le ve en la escena", visto > total * .85, [visto, total]); await juego(1.0); await foto("s_%s_5" % n)
+		var lejos := 0.0; t0 = j.tiempo
+		while j.tiempo < t0 + 9.0: await get_tree().process_frame; var a: Vector3 = w.pos_animal(r); lejos = maxf(lejos, a.distance_to(p0)); mal += 1 if w.en_roca(a, .2) or a.y < w.altura(a.x, a.z) + .1 else 0
+		await foto("s_%s_6" % n); ver(n + ": se queda cerca y fuera de la roca", lejos < 11.0 and mal == 0, [snappedf(lejos, .1), mal, r.paseo]); limpiar_ui()
+func s_camina() -> void: # el buzo camina, trota, sube una cuesta y sale del agua
+	await entrar(); for q in j.mundo.criaturas: q["mira"] = -999.0
+	var w: Mundo = j.mundo
+	for g in ["hombre", "mujer"]:
+		j._montar_buzo(g)
+		for c in ["caminar", "correr"]: # perfil del ciclo sobre la cubierta del aire
+			ir(Vector3(0, 0, 0)); j.set_process(false); j.hud.visible = false; j.ficha.visible = false; j.cuerpo.rotation = Vector3.ZERO; j.buzo.position = Vector3.ZERO; j.buzo.rotation = Vector3.ZERO; j.cuerpo.position = Vector3(0, 30, 0); j.aletas_buzo.visible = false
+			j.anim.speed_scale = 1.0; j.anim.play(c, 0.0); var n: float = j.anim.get_animation(c).length
+			for v in 2:
+				j.camara.position = Vector3(3.0, 31.0, 0) if v == 0 else Vector3(1.0, 31.0, 3.0); j.camara.look_at(Vector3(0, 30.9, 0))
+				for i in 8: j.anim.play(c); j.anim.seek(n * i / 8.0, true); j.anim.pause(); await seg(.05); await foto("a_%s_%s_%d%d" % [g, c, v, i])
+			j.anim.play(c); j.set_process(true); j.hud.visible = true
+	# de verdad, con la palanca: mide cuánto patina el pie que apoya
+	for q in [["andar", .7], ["trote", 1.0]]:
+		var p := w.suelo(Datos.ISLA.x + 9.5, Datos.ISLA.y - 2.0, .05); ir(p, 0.0); await seg(.6); limpiar_ui(); j.pal_id = 7; j.pal_v = Vector2(0, -q[1]); await seg(1.9)
+		var sk: Skeleton3D = j.buzo.find_children("*", "Skeleton3D", true, false)[0]; var hu := [sk.find_bone("punta.L"), sk.find_bone("punta.R")]; var ant := []; var pat := 0.0; var rec := 0.0; var ini: Vector3 = j.pos
+		for i in 60:
+			await get_tree().process_frame; var y := []; for h in hu: y.append(sk.global_transform * sk.get_bone_global_pose(h).origin)
+			if not ant.is_empty(): pat += minf(Vector2(y[0].x - ant[0].x, y[0].z - ant[0].z).length(), Vector2(y[1].x - ant[1].x, y[1].z - ant[1].z).length()) # el pie más quieto es el que apoya; al trotar hay un momento sin apoyo
+			ant = y
+			if i % 12 == 0: await foto("b_%s_%d" % [q[0], i / 12])
+		rec = Vector2(j.pos.x - ini.x, j.pos.z - ini.z).length(); print("PRUEBA paso ", q[0], " vel ", snappedf(Vector2(j.vel.x, j.vel.z).length(), .01), " clip ", j.anim.current_animation, " avance ", snappedf(rec, .01), " patina ", snappedf(pat, .01))
+		ver(q[0] + ": el pie de apoyo casi no patina", pat < rec * .4, [pat, rec]); ver(q[0] + ": usa su clip", j.anim.current_animation == ("caminar" if q[0] == "andar" else "correr")); j._soltar()
+func s_enteros() -> void: # naufragio, barreras y bocas de cueva desde varios lados
+	await entrar(); await limpia_todo(); var w: Mundo = j.mundo
+	for q in [["naufragio", w.suelo(-128, 118, 4.0), 19.0], ["pecio", w.suelo(-85, -175, 3.0), 14.0], ["boca", w.boca_de("manaties")[0] + Vector3(0, 4, 0), 22.0], ["muro", w.muros[0].p + Vector3(0, 1, 0), 11.0]]:
+		for k in 4: var a := k * TAU / 4 + .4; var o: Vector3 = q[1] + Vector3(cos(a), .25, sin(a)) * q[2]; o.y = maxf(o.y, w.altura(o.x, o.z) + 1.5); await _cam("e_%s_%d" % [q[0], k], o, q[1])

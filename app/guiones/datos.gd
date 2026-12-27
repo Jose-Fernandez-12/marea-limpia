@@ -330,7 +330,7 @@ const OCULTAS := [
 	"pasos": [
 		{"t": "Cap. 1. El resplandor oculto", "meta": "Limpia los 6 residuos que apagan la Cueva de Cristal", "dialogo": [["nilo", "Detrás de la barrera la gruta sigue y sigue. Estos cristales guiaban a las tortugas cuando migraban."], ["nilo", "Y alguien los tapó con bidones y bolsas. Por eso ya no brillan."]]},
 		{"t": "Cap. 2. Aguas despejadas", "meta": "Libera a la Tortuga Guardiana con el cuchillo", "dialogo": [["nilo", "¡Los cristales volvieron a ponerse azules! Y algo golpea al fondo del túnel... una tortuga enorme, enredada."]]},
-		{"t": "Cap. 3. El retorno del Guardián", "meta": "", "dialogo": [["nilo", "La Tortuga Guardiana dio una vuelta a los cristales y salió a mar abierto. La ruta de las tortugas está abierta otra vez."], ["bruno", "¡Aquí el faro! La gruta brilla tanto que parece de día. Así la veía yo de niño."]]}]},
+		{"t": "Cap. 3. El retorno del Guardián", "meta": "", "dialogo": [["nilo", "La Tortuga Guardiana nada otra vez entre los cristales, y ya puede salir a mar abierto cuando quiera. La ruta de las tortugas está abierta otra vez."], ["bruno", "¡Aquí el faro! La gruta brilla tanto que parece de día. Así la veía yo de niño."]]}]},
 	{"id": "pecio_sur", "nombre": "Pecio «Estrella del Sur»", "titulo": "La Última Bitácora", "cap": 4, "zona": "pecio_sur",
 	"modelo": "pecio", "p": Vector2(-85, -175), "giro": 1.85, "int": Vector3(.27, 2.26, -3.25), "choques": [[.4, 2.0, 1.8, 1.9], [.5, 2.0, 4.4, 1.7]], "brillo": .12, "usa_vida": .15,
 	"basura": [["boya_rota", Vector3(-4.5, 0, 1.8)], ["llanta", Vector3(-4.8, 0, -3.2)], ["tubo_pvc", Vector3(5.0, 0, 1.5)], ["red", Vector3(4.8, 0, -3.8)], ["silla_playa", Vector3(.8, 0, 8.2)], ["ancla_oxidada", Vector3(-1.5, 0, -8.5)]],
