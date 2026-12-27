@@ -181,6 +181,10 @@ func _dibujar_minimapa(c: Vector2, R: float, on: bool) -> void:
 		var d2 := Vector2(-(q.p.x - p_jug.x), -(q.p.z - p_jug.y))
 		if d2.length_squared() > r_bas * r_bas: continue
 		_disco(c + d2 * esc, 2.3 if sonar_on else 1.8, col_bas, true, -1, true)
+	for q in j.mundo.montones: # montones, autos y camas: cuadritos coral
+		if not q.vivo: continue
+		var d3 := Vector2(-(q.p.x - p_jug.x), -(q.p.z - p_jug.y))
+		if d3.length_squared() < r_bas * r_bas: draw_rect(Rect2(c + d3 * esc - Vector2(3, 3), Vector2(6, 6)), TINTA); draw_rect(Rect2(c + d3 * esc - Vector2(2.2, 2.2), Vector2(4.4, 4.4)), CORAL)
 	# Línea de ruta o meta activa
 	var wp = j.ruta_fija.p if j.ruta_fija != null else j.meta_p
 	if wp != null:

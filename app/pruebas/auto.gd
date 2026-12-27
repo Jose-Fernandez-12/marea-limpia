@@ -641,3 +641,57 @@ func s_enteros() -> void: # naufragio, barreras y bocas de cueva desde varios la
 	await entrar(); await limpia_todo(); var w: Mundo = j.mundo
 	for q in [["naufragio", w.suelo(-128, 118, 4.0), 19.0], ["pecio", w.suelo(-85, -175, 3.0), 14.0], ["boca", w.boca_de("manaties")[0] + Vector3(0, 4, 0), 22.0], ["muro", w.muros[0].p + Vector3(0, 1, 0), 11.0]]:
 		for k in 4: var a := k * TAU / 4 + .4; var o: Vector3 = q[1] + Vector3(cos(a), .25, sin(a)) * q[2]; o.y = maxf(o.y, w.altura(o.x, o.z) + 1.5); await _cam("e_%s_%d" % [q[0], k], o, q[1])
+func s_retoma() -> void: # al volver a abrir la partida, los animales rescatados antes siguen nadando en su sitio
+	await entrar(); ocultas_hechas(); j.est.rescates = Datos.RESCATES.map(func(d): return d.id); j._restaurar(); await seg(.5); var w: Mundo = j.mundo
+	var antes := w.rescates.map(func(r): return w.pos_animal(r)); await juego(3.0)
+	for i in w.rescates.size():
+		var r: Dictionary = w.rescates[i]; var a: Vector3 = w.pos_animal(r); ver(r.id + " sigue vivo al retomar", r.nodo.visible and not r.trampa.visible and a.distance_to(antes[i]) > .3 and a.distance_to(r.p0) < 11.0 and not w.en_roca(a, .2), [antes[i], a])
+	j.est.final = true; j._restaurar(); await seg(.3); ver("Lucero ya se fue con Luna al terminar", not w.rescates.filter(func(r): return r.id == "rescate_lucero")[0].nodo.visible)
+func _alcanza(p: Vector3, r: float, traje: float, tierra := false) -> bool: # ¿hay un lugar donde quepa el buzo desde el que llega a p?
+	var w: Mundo = j.mundo
+	for R in [0.0, .3, .55, .75, .92]:
+		for i in (1 if R == 0.0 else 40):
+			var y := 1.0 - 2.0 * (i + .5) / 40.0; var a := i * 2.39996; var o: Vector3 = p + Vector3(cos(a) * sqrt(1 - y * y), y, sin(a) * sqrt(1 - y * y)) * R * r; var su := w.altura(o.x, o.z)
+			if su > -.15: o.y = su + .9 # en tierra el centro del buzo va de pie
+			else: o.y = clampf(o.y, su + .95, .04)
+			if Vector2(o.x, o.z).length() > Datos.LIMITE or o.y < -traje or o.distance_to(p) > r or w.en_roca(o, .9): continue
+			var ok := true
+			for h in w.choques_cerca(o): if o.distance_to(h[0]) < h[1] + .6: ok = false; break
+			if ok: return true
+	return false
+func s_alcance() -> void: # todo lo que cuenta para el 100 % y todos los aros se pueden alcanzar
+	await entrar(); var w: Mundo = j.mundo; var g: float = j.val("guante"); var tr: float = Datos.MEJORAS.traje.valores[-1]; var mal := []
+	for q in w.basura: if not _alcanza(q.p, g, tr): mal.append([q.id, q.tipo, q.zona, q.p.snappedf(.1), "r", snappedf(Vector2(q.p.x, q.p.z).length(), .1), "suelo", snappedf(w.altura(q.p.x, q.p.z), .1)])
+	ver("toda la basura se alcanza con el guante inicial", mal.is_empty(), mal.size()); for q in mal: print("PRUEBA lejos ", q)
+	mal = []
+	for q in w.montones: if not _alcanza(q.p, 3.0, tr): mal.append([q.id, q.p, q.n])
+	ver("todos los montones se alcanzan", mal.is_empty(), mal)
+	for q in j.desafios.carreras: for i in q.pts.size(): var p: Vector3 = q.pts[i]; if Vector2(p.x, p.z).length() > Datos.LIMITE - 3.0: ver("aro %d de %s dentro del mar" % [i, q.id], false, Vector2(p.x, p.z).length())
+	var f := OS.get_environment("PARTIDA")
+	if f != "":
+		var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(f)); var ba: Array = d.basura.map(func(x): return int(x))
+		for z in Datos.ZONAS:
+			var a := w.basura.filter(func(q): return q.zona == z.id); var b := w.montones.filter(func(q): return q.zona == z.id); var fa := a.filter(func(q): return not ba.has(q.id)); var fb := b.filter(func(q): return not d.montones.has(q.id))
+			print("PRUEBA zona ", z.nombre, ": faltan ", fa.size(), "/", a.size(), " piezas y ", fb.size(), "/", b.size(), " montones ", fa.slice(0, 6).map(func(q): return [q.id, q.tipo, q.p.snappedf(.1), q.en_superficie]) if fa.size() < 12 else "", fb.map(func(q): return [q.id, q.nombre, q.p.snappedf(.1)]))
+func s_completar() -> void: # el juego dice qué falta en cada zona y guía hasta terminarla
+	await entrar(); ocultas_hechas(); var w: Mundo = j.mundo; j.est.paso = Datos.HISTORIA.size(); j.est.final = true; for k in Datos.HERRAMIENTAS: j.est.herramientas.append(k)
+	j.est.traje = 3; j.est.bolsa = 3; j.est.guante = 3; for m in Datos.MUROS: j.est.muros.append(m.id)
+	for q in Datos.MONUMENTOS: j.est.monumentos.append(q.id); j.est.tallados.append(q.id)
+	for q in w.basura: if q.id != 17: j.est.basura.append(q.id)
+	for q in w.montones: if not q.id in ["bahia_0", "bahia_2", "isla_1"]: j.est.montones.append(q.id)
+	j._restaurar(); ir(Vector3(0, -9, 14)); await seg(1.2); limpiar_ui(); j.zona_act = ""; j.t_vuelven = 0.0; await seg(.5); print("PRUEBA rótulo ", j.hud.rotulo); await foto("g_zona"); limpiar_ui()
+	ver("al entrar dice qué falta", "falta" in j.hud.rotulo[1], j.hud.rotulo[1]); ver("el objetivo no da el mar por limpio", j.meta_p != null and "Cerca:" in j.meta_txt, j.meta_txt)
+	j.abrir("Mapa"); await seg(.3); await foto("g_mapa"); ver("se puede tocar la zona", await pulsa_ui("zona_bahia")); await seg(.6); print("PRUEBA guía ", j.meta_txt); await foto("g_guia"); var pasos := 0
+	while j.ruta_fija != null and pasos < 6:
+		var p: Vector3 = j.ruta_fija.p; pasos += 1; ir(p + Vector3(1.8, .8, 1.2)); await seg(.7); print("PRUEBA paso ", pasos, " ", j.meta_txt, " | ", j.accion)
+		for _k in 3: if j.accion.begins_with("Aspirar") or j.accion.begins_with("Remover"): await acc()
+		await seg(1.2)
+	ver("la guía termina con la zona al 100 %", j.ruta_fija == null and j._pct("bahia") == 100, [pasos, j._pct("bahia")]); await foto("g_lista")
+func s_brillo() -> void: # basura en el fondo, a media agua y flotando, con el mar sucio
+	await entrar(); limpiar_ui(); j.est.herramientas.append("linterna"); var w: Mundo = j.mundo
+	for q in [["fondo", Vector3(4, 0, 26), Vector3(0, 3.0, -9)], ["jardin", Vector3(36, 0, -34), Vector3(9, 4, 5)], ["pradera", Vector3(-64, 0, 18), Vector3(8, 4, -8)], ["fosa", Vector3(138, 0, 118), Vector3(8, 4, -8)]]: var o: Vector3 = w.suelo(q[1].x, q[1].z, 1.0); mirar(o, q[2]); limpiar_ui(); await seg(1.0); limpiar_ui(); await foto("b_" + q[0])
+	for q in [["flota", 0], ["flota2", 7]]:
+		var fl: Dictionary = w.basura.filter(func(x): return x.en_superficie and x.zona in ["banco", "bahia"])[q[1]]; ir(fl.p + Vector3(-5, .1, -5), PI * .25, -.2); await seg(1.0); limpiar_ui(); await foto("b_" + q[0])
+	var m: Dictionary = w.montones.filter(func(x): return x.id == "bahia_0")[0]; mirar(m.p, Vector3(6, 2.5, 8)); limpiar_ui(); await seg(.8); limpiar_ui(); await foto("b_auto"); m = w.montones.filter(func(x): return x.id == "bahia_2")[0]; mirar(m.p, Vector3(6, 2.5, 8)); await seg(.8); limpiar_ui(); await foto("b_cama")
+	# el borde del mundo
+	ir(Vector3(180, -6, -193), 2.4); await seg(.5); limpiar_ui(); await foto("b_borde_aro"); ir(Vector3(-266, -4, 0), -PI * .5); await seg(.5); limpiar_ui(); await foto("b_borde_oeste"); ir(Vector3(0, .1, 268), 0.0); await seg(.5); limpiar_ui(); await foto("b_borde_sur")

@@ -1,7 +1,8 @@
 class_name Datos
 # Todo lo que se ajusta para balancear el juego vive aquí: mapa, tiendas, especies e historia.
 const LADO := 576.0
-const LIMITE := 255.0
+const LIMITE := 270.0 # hasta dónde se puede nadar; los aros y todo lo demás quedan adentro
+const BORDE := 255.0 # hasta dónde se reparte la basura: no cambiar, mueve las piezas de las partidas guardadas
 const HOYA := Vector2(58, 60)
 const ISLA := Vector2(-38, -28)
 const FARO := Vector2(128, -88)

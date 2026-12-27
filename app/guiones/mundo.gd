@@ -54,6 +54,7 @@ var pato_pos: Vector3
 var domo: MeshInstance3D
 var superficie: MeshInstance3D
 var plancton: MultiMeshInstance3D
+var destellos: MultiMeshInstance3D; var t_destellos := 0.0
 var rayos: Array = []
 var haz_faro: MeshInstance3D
 var sonar_nodo: MeshInstance3D
@@ -394,6 +395,8 @@ func _agua() -> void:
 	var qp := QuadMesh.new(); qp.size = Vector2(.075, .075); mm.mesh = qp; mm.instance_count = 170
 	for i in 170: mm.set_instance_transform(i, Transform3D(Basis(), Vector3(azar.randf(), azar.randf(), azar.randf()) * 34.0))
 	plancton = MultiMeshInstance3D.new(); plancton.multimesh = mm; plancton.material_override = mat_agua(3); plancton.custom_aabb = AABB(Vector3.ONE * -500, Vector3.ONE * 1000); add_child(plancton)
+	var qd := QuadMesh.new(); qd.size = Vector2.ONE; var md := MultiMesh.new(); md.transform_format = MultiMesh.TRANSFORM_3D; md.mesh = qd; md.instance_count = 60; md.visible_instance_count = 0
+	destellos = MultiMeshInstance3D.new(); destellos.multimesh = md; destellos.material_override = mat_agua(9); destellos.material_override.render_priority = 9; destellos.custom_aabb = AABB(Vector3.ONE * -500, Vector3.ONE * 1000); add_child(destellos)
 	sonar_nodo = MeshInstance3D.new()
 	var es := SphereMesh.new(); es.radius = 1.0; es.height = 2.0; es.radial_segments = 28; es.rings = 16
 	var mat_son := mat_agua(7, {"fase": 0.0, "fuerza": 0.9}); mat_son.render_priority = 10
@@ -852,6 +855,12 @@ func _jardines() -> void:
 		var k: String = cl.split("|")[0]; grupo(k, suelto[cl], sp if k == "pasto" else tonos[k][absi(int(cl.split("|")[1]) + int(cl.split("|")[2])) % 4] if tonos.has(k) else null, 40.0 if k == "pasto" else 74.0 if k.begins_with("roca") else 56.0)
 
 # ---------- Basura ----------
+func _despeja(p: Vector3) -> Vector3: # saca una pieza flotante de adentro de un peñasco
+	for _i in 4:
+		for q in choques_cerca(p):
+			var d := Vector2(p.x - q[0].x, p.z - q[0].z); var alto: float = p.y - q[0].y; var r: float = q[1] + 1.1
+			if absf(alto) < r and d.length() < sqrt(r * r - alto * alto): var f := (d.normalized() if d.length() > .01 else Vector2.RIGHT) * sqrt(r * r - alto * alto); p.x = q[0].x + f.x; p.z = q[0].z + f.y
+	return p
 func _choca_suelo(p: Vector3) -> bool:
 	for q in choques_cerca(p):
 		if p.distance_to(q[0]) < q[1] + .7: return true
@@ -886,8 +895,8 @@ func _mat_basura(n: String, base: ShaderMaterial) -> ShaderMaterial: # mismo bal
 func _basura() -> void:
 	var mats := {}; var fijo := {}
 	for k in Datos.BASURA:
-		mats[k] = variante(k, {"usa_vida": 0.0, "brillo": .16, "flota": .14 if Datos.BASURA[k].has("superficie") or Datos.BASURA[k].has("flota") else .06})
-		fijo[k] = variante(k, {"usa_vida": 0.0, "brillo": .16})
+		mats[k] = variante(k, {"usa_vida": 0.0, "brillo": .30, "flota": .14 if Datos.BASURA[k].has("superficie") or Datos.BASURA[k].has("flota") else .06})
+		fijo[k] = variante(k, {"usa_vida": 0.0, "brillo": .30})
 	var facil := []; var todo := []
 	for k in Datos.BASURA:
 		for _j in Datos.BASURA[k].frec: todo.append(k); if not Datos.BASURA[k].has("herramienta"): facil.append(k)
@@ -906,17 +915,17 @@ func _basura() -> void:
 			if nueva_isla: # las manchas no se desperdician en tierra
 				for k in manchas.size():
 					for _t in 60:
-						if altura(manchas[k].x, manchas[k].y) < -3.0 and manchas[k].length() < Datos.LIMITE - 10.0: break
+						if altura(manchas[k].x, manchas[k].y) < -3.0 and manchas[k].length() < Datos.BORDE - 10.0: break
 						manchas[k] = zo.c + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(.35, 1.05) * zo.r
 			for i in falta * (400 if nueva_isla else 60):
 				if falta <= 0: break
 				var q: Vector2 = manchas[i % manchas.size()] + Vector2(azar.randfn(0, 1), azar.randfn(0, 1)) * (4.6 if donde == "" else 3.6)
 				if donde == "playa": q = zo.c + Vector2.from_angle(azar.randf() * TAU) * (azar.randf_range(7.0, 12.5) if not nueva_isla else zo.r * azar.randf_range(.1, 1.05))
 				var ay := altura(q.x, q.y); var tipo: String = tipos[azar.randi() % tipos.size()]; var d: Dictionary = Datos.BASURA[tipo]; var p := suelo(q.x, q.y, .5)
-				if q.length() > Datos.LIMITE - 6.0: continue
+				if q.length() > Datos.BORDE - 6.0: continue
 				if donde == "sup":
 					if ay > -1.0 or q.length() < 6.5: continue
-					tipo = Datos.SUPERFICIE[azar.randi() % Datos.SUPERFICIE.size()]; p = Vector3(q.x, azar.randf_range(-.18, .04), q.y)
+					tipo = Datos.SUPERFICIE[azar.randi() % Datos.SUPERFICIE.size()]; p = _despeja(Vector3(q.x, azar.randf_range(-.18, .04), q.y))
 				elif donde == "playa":
 					if ay < .22 or (nueva_isla and ay > 1.5) or _choca_suelo(suelo(q.x, q.y, .6)) or Vector2(q.x - isla_muelle_pos.x, q.y - isla_muelle_pos.z).length() < 4.0 or Vector2(q.x - faro_muelle_pos.x, q.y - faro_muelle_pos.z).length() < 4.0: continue
 					tipo = Datos.PLAYA[azar.randi() % Datos.PLAYA.size()]; p.y = ay + .24
@@ -925,7 +934,7 @@ func _basura() -> void:
 					if d.has("flota"): p.y = minf(ay + azar.randf_range(1.2, 4.6), -1.5)
 					if _choca_suelo(p): continue
 				_agregar_basura(id, tipo, p, zo, fijo[tipo] if donde == "playa" else mats[tipo], donde); id += 1; falta -= 1
-		var mm := variante("monton", {"usa_vida": 0.0, "brillo": .05}); var hechos := 0
+		var mm := variante("monton", {"usa_vida": 0.0, "brillo": .20}); var hechos := 0
 		for i in 300:
 			if hechos >= zo.montones: break
 			var q: Vector2 = zo.c + Vector2.from_angle(azar.randf() * TAU) * sqrt(azar.randf()) * zo.r * .9; var p := suelo(q.x, q.y, -.1)
@@ -948,7 +957,7 @@ func _media_agua(zo: Dictionary, iz: int, mats: Dictionary) -> void: # filas de 
 		for i in 5:
 			if id >= tope: break
 			var q := a + Vector2.from_angle(rumbo + sin(i * .8 + f) * .5) * i * azar.randf_range(2.2, 3.6); var ay := altura(q.x, q.y)
-			if ay > -5.0 or q.length() > Datos.LIMITE - 8.0 or q.length() < 7.0: continue
+			if ay > -5.0 or q.length() > Datos.BORDE - 8.0 or q.length() < 7.0: continue
 			var tipo: String = MEDIA[azar.randi() % MEDIA.size()]
 			if tipo == "red" and zo.id in ["bahia", "isla"]: tipo = "bolsa"
 			var p := Vector3(q.x, lerpf(ay + 2.2, -1.8, clampf(alto + azar.randf_range(-.12, .12), 0.0, 1.0)), q.y)
@@ -1175,7 +1184,7 @@ func _paseo(r: Dictionary) -> Dictionary:
 	return {"c": c0 + Vector3(0, .6, 0), "R": .6, "m": m, "largo": largo}
 func liberar_rescate(r: Dictionary, ya := false, buzo := Vector3.INF) -> void:
 	if not r.has("paseo"): r.paseo = _paseo(r)
-	r.libre = true; r.t_libre = 60.0 if ya else 0.0; r.buzo = buzo; r.vel = Vector3.ZERO; r.ang = r.f; r.gp = r.p0
+	r.libre = true; r.t_libre = 60.0 if ya else 0.0; r.buzo = buzo; r.vel = Vector3.ZERO; r.ang = r.f; r.gp = r.p0; r.giro = r.animal.rotation.y
 	r.sos.visible = false
 	r.burbujas.emitting = not ya; r.burbujas.visible = not ya
 	r.trampa.visible = not ya; _set_shader_en(r.animal, "brillo", .15); if r.animal is MeshInstance3D: r.animal.material_override.set_shader_parameter("brillo", .15)
@@ -1233,8 +1242,16 @@ func activar_sonar(origen: Vector3) -> void:
 	sonar_nodo.visible = true
 
 # ---------- Actualización por cuadro ----------
+# Un destello sobre cada pieza cercana que falta por recoger; más grande en los montones, los autos y las camas.
+func _brillos(cam: Vector3) -> void:
+	var l := []
+	for q in basura_cerca(cam, 34.0): if q.va == 0: l.append([q.p.distance_squared_to(cam), q.p + Vector3(0, .32, 0), 1.0])
+	for q in montones: if q.vivo: var d: float = q.p.distance_squared_to(cam); if d < 2300.0: l.append([d * .5, q.p + Vector3(0, .75, 0), 1.9])
+	l.sort_custom(func(a, b): return a[0] < b[0]); var n := mini(l.size(), 60); destellos.multimesh.visible_instance_count = n
+	for i in n: destellos.multimesh.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * l[i][2]), l[i][1]))
 func actualizar(dt: float, cam: Vector3) -> void:
-	t += dt
+	t += dt; t_destellos -= dt
+	if t_destellos <= 0.0: t_destellos = .2; _brillos(cam)
 	barco.position.y = sin(t * .8) * .16; barco.rotation.z = sin(t * .7) * .035; barco.rotation.x = sin(t * .55) * .02
 	domo.position = cam; superficie.position = Vector3(cam.x, 0, cam.z)
 	var bajo_agua := cam.y < 0.2
