@@ -526,7 +526,13 @@ func _mov_superficie(dt: float, e: Vector3, vmax: float) -> void:
 
 func _mov_tierra(dt: float, e: Vector3, vmax: float) -> void:
 	var f2 := Vector3(sin(cam_g), 0, cos(cam_g)); var der := Vector3(-cos(cam_g), 0, sin(cam_g))
-	var v_cam := clampf(vmax * .72, 4.8, 7.6)
+# En tierra se camina; con la palanca a fondo un momento, se trota. Las velocidades son las de los clips (blender/caminata.py): así los pies no patinan.
+const V_ANDAR := 1.8; const V_TROTE := 4.4
+var trote := 0.0; var t_andar := 0.0
+func _paso_tierra(dt: float, e: Vector3, trota := true) -> float:
+	var f := Vector2(e.x * .85, e.z).length(); t_andar = t_andar + dt if f > .8 and trota else 0.0
+	trote = move_toward(trote, 1.0 if t_andar > .9 else 0.0, dt * (1.6 if t_andar > .9 else 3.0)); return lerpf(V_ANDAR * 1.15, V_TROTE, smoothstep(0.0, 1.0, trote))
+	var v_cam := _paso_tierra(dt, e)
 	var q := (f2 * e.z + der * e.x * .85).limit_length(1) * v_cam
 	vel = vel.lerp(q, 1 - exp(-dt * 9.5)); pos.x += vel.x * dt; pos.z += vel.z * dt
 	vel_y_tierra -= 18.0 * dt
@@ -538,9 +544,9 @@ func _mov_tierra(dt: float, e: Vector3, vmax: float) -> void:
 	if pos.y <= su_y:
 		pos.y = su_y; vel_y_tierra = 0.0; en_suelo = true
 	else: en_suelo = false
-	if en_suelo and Vector2(vel.x, vel.z).length() > 1.3:
+	if en_suelo and Vector2(vel.x, vel.z).length() > .6:
 		t_paso -= dt
-		if t_paso <= 0.0: t_paso = .38; son.toca("paso")
+		if t_paso <= 0.0: t_paso = lerpf(.44 * V_ANDAR / maxf(1.0, Vector2(vel.x, vel.z).length()), .30, trote); son.toca("paso")
 	else: t_paso = .12
 	if su_raw < -.55 and pos.y < .22:
 		estado_mov = "superficie"; pos.y = .02; vel_y_tierra = 0.0; en_suelo = false
@@ -549,7 +555,7 @@ func _mov_tierra(dt: float, e: Vector3, vmax: float) -> void:
 func _mov_barco(dt: float, e: Vector3, vmax: float) -> void:
 	if e.y < -.3: bajar_al_agua(); return
 	var f2 := Vector3(sin(cam_g), 0, cos(cam_g)); var der := Vector3(-cos(cam_g), 0, sin(cam_g))
-	var v_cam := clampf(vmax * .62, 4.2, 6.2)
+	var v_cam := _paso_tierra(dt, e, false)
 	var q := (f2 * e.z + der * e.x * .85).limit_length(1) * v_cam
 	vel = vel.lerp(q, 1 - exp(-dt * 10.0)); pos.x += vel.x * dt; pos.z += vel.z * dt
 	# Evitar atravesar la cabina trasera del barco (X[-0.94..0.94], Z[-2.55..-0.75])
@@ -569,9 +575,9 @@ func _mov_barco(dt: float, e: Vector3, vmax: float) -> void:
 		elif pos.y <= cubierta:
 			pos.y = cubierta; vel_y_tierra = 0.0; en_suelo = true
 		else: en_suelo = false
-		if en_suelo and Vector2(vel.x, vel.z).length() > 1.2:
+		if en_suelo and Vector2(vel.x, vel.z).length() > .6:
 			t_paso -= dt
-			if t_paso <= 0.0: t_paso = .38; son.toca("paso")
+			if t_paso <= 0.0: t_paso = lerpf(.44 * V_ANDAR / maxf(1.0, Vector2(vel.x, vel.z).length()), .30, trote); son.toca("paso")
 	else:
 		en_suelo = false
 		if pos.y <= .05:
@@ -584,6 +590,10 @@ func _mov_barco(dt: float, e: Vector3, vmax: float) -> void:
 
 func _tope(x: String) -> void:
 	if tiempo > t_pres: t_pres = tiempo + 6; hud.avisar(x, 3.2)
+func _al_paso(nom: String, ritmo: float) -> void: # al cambiar entre caminar y trotar sigue la misma pierna
+	var antes := anim.current_animation; var u := anim.current_animation_position / anim.current_animation_length if antes in ["caminar", "correr"] else 0.0
+	_clip(nom, .28, clampf(ritmo, .45, 1.7))
+	if antes != nom and antes in ["caminar", "correr"]: anim.seek(u * anim.current_animation_length)
 
 func _postura(dt: float) -> void:
 	_cuerpo_vivo(dt); t_gesto = maxf(0.0, t_gesto - dt)
@@ -608,8 +618,8 @@ func _postura(dt: float) -> void:
 		buzo.position = buzo.position.lerp(Vector3.ZERO, minf(1, dt * 10)) # los pies del modelo están en su origen
 		cuerpo.position = pos; cuerpo.rotation = Vector3(0.0, giro, 0.0)
 		if vel_y_tierra < -2.2: _clip("caer", .25)
-		elif v > 3.1: _clip("correr", .22, clampf(v / 4.0, .8, 1.5))
-		elif v > .35: _clip("caminar", .22, clampf(v / 1.5, .6, 1.7))
+		elif v > (2.7 if anim.current_animation == "correr" else 3.0): _al_paso("correr", v / V_TROTE)
+		elif v > .25: _al_paso("caminar", v / V_ANDAR)
 		else: _clip("quieto", .35)
 	elif estado_mov == "superficie":
 		if v > .45: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 7))

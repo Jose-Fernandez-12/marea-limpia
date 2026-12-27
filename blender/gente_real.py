@@ -255,4 +255,5 @@ if __name__ == '__main__':
         import gente_poses; gente_poses.poner(e, r[2])
         if os.environ.get('PRUEBA'): bpy.ops.wm.save_as_mainfile(filepath=os.path.join(os.environ['FOTO'], e+'.blend'))
         else: exportar(e, anim=True, jpg=True)
+        if e.startswith('buzo_') and not os.environ.get('PRUEBA'): import caminata; caminata.hacer(os.path.join(caminata.R, e+'.glb')) # caminar y trotar con los pies fijos al suelo
         r[2].data.pose_position = 'REST'; retrato(e, ((30, 6), (90, 4), (180, 6)), tam=420, asp=1.25, carpeta=os.environ.get('FOTO')); retrato(e+'_cara', ((0, 0), (35, 8), (80, 4)), tam=460, asp=.9, foco=((0, -.05, r[3]['cabeza'][0][2]+.05), .17), carpeta=os.environ.get('FOTO')); print(f'>> {e} listo en {time.time()-t0:.0f} s', flush=True)
