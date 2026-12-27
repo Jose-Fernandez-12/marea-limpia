@@ -229,7 +229,7 @@ func _cuerpo_vivo(dt: float) -> void:
 	if vivo == null: return
 	var vg := angle_difference(_giro_ant, giro) / maxf(dt, .001); _giro_ant = giro; var agua := estado_mov in ["agua", "superficie"]
 	vivo.arriba = (Basis(Vector3.RIGHT, buzo.rotation.x - inc)).inverse() * Vector3.UP
-	vivo.arco = lerpf(vivo.arco, clampf(vg * .16, -.55, .55) if agua else 0.0, minf(1, dt * 5))
+	vivo.arco = lerpf(vivo.arco, clampf(vg * (.16 if agua else .065), -.55 if agua else -.22, .55 if agua else .22) if (agua or vel.length() > .5) else 0.0, minf(1, dt * 5))
 	var m := Vector2(clampf(angle_difference(giro, cam_g) * .5, -.7, .7) if modo == "juego" and vel.length() < 2.0 else clampf(vg * .14, -.5, .5), 0.0)
 	vivo.mira = vivo.mira.lerp(m, minf(1, dt * 4)); if aletas_buzo != null: aletas_buzo.visible = agua or modo == "titulo"
 func _clip(nom: String, mezcla := .3, vel_a := 1.0) -> void:
@@ -615,10 +615,12 @@ func _postura(dt: float) -> void:
 	var k := clampf(v / val("aletas"), 0.0, 1.0)
 	if en_pie:
 		if v > .35: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 10))
-		inc = lerpf(inc, 0.0, minf(1, dt * 10)); _roll = lerpf(_roll, 0.0, minf(1, dt * 10))
+		inc = lerpf(inc, 0.0, minf(1, dt * 10))
+		var bank := clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.24, .24) * -clampf(v / V_TROTE, 0.0, 1.0) if v > .6 and en_suelo else 0.0
+		_roll = lerpf(_roll, bank, minf(1, dt * 8))
 		buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0, minf(1, dt * 10))
 		buzo.position = buzo.position.lerp(Vector3.ZERO, minf(1, dt * 10)) # los pies del modelo están en su origen
-		cuerpo.position = pos; cuerpo.rotation = Vector3(0.0, giro, 0.0)
+		cuerpo.position = pos; cuerpo.rotation = Vector3(0.0, giro, _roll)
 		if vel_y_tierra < -2.2: _clip("caer", .25)
 		elif v > (2.7 if anim.current_animation == "correr" else 3.0): _al_paso("correr", v / V_TROTE)
 		elif v > .25: _al_paso("caminar", v / V_ANDAR)

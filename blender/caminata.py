@@ -21,10 +21,10 @@ def ciclo(w, K): # curva cíclica suave (Hermite) por claves (fase, valor)
 S = lambda x: math.sin(2*math.pi*x); C = lambda x: math.cos(2*math.pi*x)
 MODO = {
  # vel m/s; dur s por ciclo (dos pasos); apoyo: parte del ciclo con el pie en el suelo; z0: dónde cae el talón delante de la cadera
- 'caminar': dict(vel=1.8, dur=.88, apoyo=.61, z0=.40, pie=[(0, 20), (.11, 0), (.34, 0), (.48, -20), (.61, -50), (.76, -22), (.90, 14)], alza=[(.72, .055), (.86, .035)],
-   baja=.030, bote=.017, fase=.05, tronco=3, cad_giro=6, cad_caida=3.0, pecho=9, lado=.018, brazo=(20, -24), codo=(16, 34), abre=.17),
- 'correr': dict(vel=4.4, dur=.60, apoyo=.36, z0=.34, pie=[(0, 6), (.07, 0), (.18, 0), (.28, -24), (.36, -52), (.58, -62), (.80, -10)], alza=[(.50, .27), (.62, .33), (.78, .20), (.90, .07)],
-   baja=.075, bote=.034, fase=.16, tronco=9, cad_giro=8, cad_caida=3.5, pecho=14, lado=.010, brazo=(22, -44), codo=(78, 92), abre=.20)}
+ 'caminar': dict(vel=1.8, dur=.88, apoyo=.61, z0=.40, pie=[(0, 20), (.11, 0), (.34, 0), (.48, -20), (.61, -50), (.76, -22), (.90, 14)], alza=[(.72, .058), (.86, .036)],
+   baja=.032, bote=.020, fase=.05, tronco=5, pulso=1.0, cad_giro=8.5, cad_caida=4.2, pecho=12, lado=.020, brazo=(28, -28), codo=(14, 42), abre=.20, clav=(4.0, 2.0)),
+ 'correr': dict(vel=4.4, dur=.60, apoyo=.36, z0=.34, pie=[(0, 7), (.07, 0), (.18, 0), (.28, -25), (.36, -54), (.58, -66), (.80, -12)], alza=[(.50, .31), (.62, .39), (.78, .25), (.90, .08)],
+   baja=.096, bote=.042, fase=.16, tronco=16, pulso=2.6, cad_giro=14, cad_caida=6.5, pecho=24, lado=.016, brazo=(46, -54), codo=(66, 110), abre=.28, clav=(9.0, 5.0))}
 def pierna(w, M, a0, tal, bola):
     """Tobillo (z, y) y giro del pie. En el apoyo el punto que toca el suelo retrocede justo a la velocidad del avance."""
     L = M['vel']*M['dur']; w %= 1; f = lambda w: ciclo(w, M['pie']); T = M['apoyo']
@@ -49,23 +49,26 @@ def hacer(ruta):
     print(os.path.basename(ruta), 'pierna', round(l1+l2, 3), 'tobillo', round(a0, 3), 'bola', round(bola, 3))
     for nom, M in MODO.items():
         Q = {k: [] for k in H}; T = []; corto = 0.; pat = 0.; pies = []
+        baj = M['baja']+max(0., .916-(l1+l2))*.85
         for i in range(N+1):
-            u = i/N; D = {None: np.eye(3)}; P = {}; tp = np.array([M['lado']*S(u+.05), -M['baja']-M['bote']*C(2*(u-M['fase'])), 0.]) # lo más bajo, al cargar el peso
-            tor = {'pelvis': euler(M['tronco']*.45, -M['cad_giro']*C(u), M['cad_caida']*S(u+.08)), 'espalda1': euler(M['tronco']*.2, M['cad_giro']*.5*C(u), -M['cad_caida']*.5*S(u+.08)), 'espalda2': euler(M['tronco']*.2, M['pecho']*.45*C(u), -M['cad_caida']*.4*S(u+.08)), 'pecho': euler(M['tronco']*.15, M['pecho']*.55*C(u), 0), 'cuello': euler(-M['tronco']*.4+1, -M['pecho']*.45*C(u), 0), 'cabeza': euler(-M['tronco']*.6+1.2*C(2*u), -M['pecho']*.45*C(u), 0)}
+            u = i/N; D = {None: np.eye(3)}; P = {}; tp = np.array([M['lado']*S(u+.05), -baj-M['bote']*C(2*(u-M['fase'])), 0.]) # lo más bajo, al cargar el peso
+            pul = M['pulso']*C(2*(u-M['fase'])); tr_ = M['tronco']+pul
+            tor = {'pelvis': euler(tr_*.38, -M['cad_giro']*C(u), M['cad_caida']*S(u+.08)), 'espalda1': euler(tr_*.22, M['cad_giro']*.55*C(u), -M['cad_caida']*.48*S(u+.08)), 'espalda2': euler(tr_*.22, M['pecho']*.45*C(u), -M['cad_caida']*.42*S(u+.08)), 'pecho': euler(tr_*.18, M['pecho']*.55*C(u), -M['cad_caida']*.32*S(u+.08)), 'cuello': euler(-tr_*.42+1, -M['pecho']*.45*C(u), 0), 'cabeza': euler(-tr_*.54+1.6*C(2*(u-M['fase'])), -M['pecho']*.48*C(u), 0)}
             meta = {}
             for l, f in (('L', 0.), ('R', .5)): (z, y), g = pierna(u+f, M, a0, tal, bola); meta[l] = (np.array([P0['pie.'+l][0]*.72, y, z]), g)
             for k in orden:
                 p = padre(k); l = k[-1]; sg = 1 if l == 'L' else -1; f = 0 if l == 'L' else .5; A = D[p]; P[k] = P[p]+A@(P0[k]-P0[p]) if p else P0[k]+tp
                 if k in tor: D[k] = A@tor[k]
+                elif k.startswith('clavicula'): s_ = .5-.5*C(u+f); d_ = 2*s_-1; D[k] = A@euler(0, -sg*M['clav'][0]*d_, sg*M['clav'][1]*d_)
                 elif k.startswith('muslo'):
                     v = meta[l][0]-P[k]; d = np.linalg.norm(v); m = (l1+l2)*.997; corto = max(corto, d-m); d = min(d, m); e = u_(v); c = (l1*l1+d*d-l2*l2)/(2*l1*d); q = np.array([sg*.05, 0, 1.]); q = u_(q-e*(q@e)); rod = P[k]+e*l1*c+q*l1*math.sqrt(max(0, 1-c*c)); D['tob'+l] = P[k]+e*d; D['rod'+l] = rod; D[k] = lleva(A@hijo(k, 'pantorrilla.'+l), u_(rod-P[k]))@A
                 elif k.startswith('pantorrilla'): D[k] = lleva(A@hijo(k, 'pie.'+l), u_(D['tob'+l]-P[k]))@A
                 elif k.startswith('pie'): D[k] = giro('y', sg*5)@giro('x', -meta[l][1]) # el pie manda en absoluto: plano, talón o punta
                 elif k.startswith('punta'): w = (u+f) % 1; g = meta[l][1]; D[k] = giro('y', sg*5)@giro('x', -g if g > 0 else -g*(.12 if w <= M['apoyo'] else min(1, .12+(w-M['apoyo'])*6))) # los dedos se quedan en el suelo al despegar
-                elif k.startswith('hombro'): s_ = .5-.5*C(u+f); a = M['brazo'][1]+(M['brazo'][0]-M['brazo'][1])*s_; D['br'+l] = s_; D['an'+l] = a; D[k] = lleva(A@hijo(k, 'antebrazo.'+l), u_([sg*M['abre'], -math.cos(rad(a)), math.sin(rad(a))]))@A
-                elif k.startswith('antebrazo'): s_ = D['br'+l]; a = D['an'+l]+M['codo'][0]+(M['codo'][1]-M['codo'][0])*s_; D['fa'+l] = a; D[k] = lleva(A@hijo(k, 'mano.'+l), u_([sg*(.04 if nom == 'caminar' else -.16), -math.cos(rad(a)), math.sin(rad(a))]))@A
+                elif k.startswith('hombro'): s_ = .5-.5*C(u+f); a = M['brazo'][1]+(M['brazo'][0]-M['brazo'][1])*s_; ab = M['abre']+(.08*(1-s_)-.05*s_ if nom == 'correr' else 0.0); D['br'+l] = s_; D['an'+l] = a; D[k] = lleva(A@hijo(k, 'antebrazo.'+l), u_([sg*ab, -math.cos(rad(a)), math.sin(rad(a))]))@A
+                elif k.startswith('antebrazo'): s_ = D['br'+l]; a = D['an'+l]+M['codo'][0]+(M['codo'][1]-M['codo'][0])*s_; lat = sg*(.06-.08*s_) if nom == 'caminar' else sg*(.05-.28*s_); D['fa'+l] = a; D[k] = lleva(A@hijo(k, 'mano.'+l), u_([lat, -math.cos(rad(a)), math.sin(rad(a))]))@A
                 elif k.startswith('mano'): # dedos en línea con el antebrazo; el pulgar mira al frente y arriba
-                    a = rad(D['fa'+l]-6); y = u_([sg*-.04, -math.cos(a), math.sin(a)]); z = np.array([sg*-.25, math.sin(a), math.cos(a)]); z = u_(z-y*(z@y)); D[k] = np.stack([np.cross(y, z), y, z], 1)@G0[k].T
+                    a = rad(D['fa'+l]-6); y = u_([sg*-.06, -math.cos(a), math.sin(a)]); z = np.array([sg*-.25, math.sin(a), math.cos(a)]); z = u_(z-y*(z@y)); D[k] = np.stack([np.cross(y, z), y, z], 1)@G0[k].T
                 else: D[k] = A
                 if k in Q:
                     q = m2q((D[p]@G0[p]).T@D[k]@G0[k] if p else D[k]@G0[k]); q = -q if Q[k] and Q[k][-1]@q < 0 else q; Q[k].append(q)
