@@ -199,7 +199,7 @@ func _montar_buzo(g: String) -> void:
 	if buzo != null: cuerpo.remove_child(buzo); buzo.queue_free()
 	buzo = mundo.personaje("buzo_" + gen); cuerpo.add_child(buzo); genero_buzo = gen
 	anim = buzo.find_children("*", "AnimationPlayer", true, false)[0]; anim.play("flotar")
-	for c in ["recoger", "golpe"]: if anim.has_animation(c): anim.get_animation(c).loop_mode = Animation.LOOP_NONE
+	for c in ["recoger", "golpe", "saltar", "aterrizar"]: if anim.has_animation(c): anim.get_animation(c).loop_mode = Animation.LOOP_NONE
 	mats_buzo.clear(); aletas_buzo = null
 	for m in buzo.find_children("aletas*", "MeshInstance3D", true, false): aletas_buzo = m
 	vivo = CuerpoVivo.new(); buzo.find_children("*", "Skeleton3D", true, false)[0].add_child(vivo)
@@ -229,7 +229,7 @@ func _cuerpo_vivo(dt: float) -> void:
 	if vivo == null: return
 	var vg := angle_difference(_giro_ant, giro) / maxf(dt, .001); _giro_ant = giro; var agua := estado_mov in ["agua", "superficie"]
 	vivo.arriba = (Basis(Vector3.RIGHT, buzo.rotation.x - inc)).inverse() * Vector3.UP
-	vivo.arco = lerpf(vivo.arco, clampf(vg * .16, -.55, .55) if agua else 0.0, minf(1, dt * 5))
+	vivo.arco = lerpf(vivo.arco, clampf(vg * (.16 if agua else .065), -.55 if agua else -.22, .55 if agua else .22) if (agua or vel.length() > .5) else 0.0, minf(1, dt * 5))
 	var m := Vector2(clampf(angle_difference(giro, cam_g) * .5, -.7, .7) if modo == "juego" and vel.length() < 2.0 else clampf(vg * .14, -.5, .5), 0.0)
 	vivo.mira = vivo.mira.lerp(m, minf(1, dt * 4)); if aletas_buzo != null: aletas_buzo.visible = agua or modo == "titulo"
 func _clip(nom: String, mezcla := .3, vel_a := 1.0) -> void:
@@ -528,7 +528,7 @@ func _mov_superficie(dt: float, e: Vector3, vmax: float) -> void:
 
 # En tierra se camina; con la palanca a fondo un momento, se trota. Las velocidades son las de los clips (blender/caminata.py): así los pies no patinan.
 const V_ANDAR := 1.8; const V_TROTE := 4.4
-var trote := 0.0; var t_andar := 0.0
+var trote := 0.0; var t_andar := 0.0; var t_aterriza := 0.0
 func _paso_tierra(dt: float, e: Vector3, trota := true) -> float:
 	var f := Vector2(e.x * .85, e.z).length(); t_andar = t_andar + dt if f > .8 and trota else 0.0
 	trote = move_toward(trote, 1.0 if t_andar > .9 else 0.0, dt * (1.6 if t_andar > .9 else 3.0)); return lerpf(V_ANDAR * 1.15, V_TROTE, smoothstep(0.0, 1.0, trote))
@@ -539,11 +539,15 @@ func _mov_tierra(dt: float, e: Vector3, vmax: float) -> void:
 	vel = vel.lerp(q, 1 - exp(-dt * 9.5)); pos.x += vel.x * dt; pos.z += vel.z * dt
 	vel_y_tierra -= 18.0 * dt
 	if en_suelo and e.y > .3:
-		vel_y_tierra = 7.2; en_suelo = false; son.toca("paso")
+		vel_y_tierra = 7.2; en_suelo = false; t_aterriza = 0.0; son.toca("paso")
+		if anim != null and anim.current_animation == "saltar": anim.stop(true)
 	pos.y += vel_y_tierra * dt
 	_choques_horizontales(); _limitar_mundo()
 	var su_raw := mundo.altura(pos.x, pos.z); var su_y := su_raw + .05
 	if pos.y <= su_y:
+		if not en_suelo and vel_y_tierra < -2.6:
+			t_aterriza = clampf(-vel_y_tierra / 26.0, .14, .28); son.toca("paso")
+			if anim != null and anim.current_animation == "aterrizar": anim.stop(true)
 		pos.y = su_y; vel_y_tierra = 0.0; en_suelo = true
 	else: en_suelo = false
 	if en_suelo and Vector2(vel.x, vel.z).length() > .6:
@@ -568,13 +572,17 @@ func _mov_barco(dt: float, e: Vector3, vmax: float) -> void:
 		else: pos.x = 1.12 * (1.0 if pos.x >= 0.0 else -1.0)
 	vel_y_tierra -= 18.0 * dt
 	if en_suelo and e.y > .3:
-		vel_y_tierra = 7.0; en_suelo = false; son.toca("paso")
+		vel_y_tierra = 7.0; en_suelo = false; t_aterriza = 0.0; son.toca("paso")
+		if anim != null and anim.current_animation == "saltar": anim.stop(true)
 	pos.y += vel_y_tierra * dt
 	var cubierta := mundo.barco_cubierta_y()
 	if mundo.sobre_barco(pos):
 		if en_suelo and vel_y_tierra <= 0.0:
 			pos.y = cubierta; vel_y_tierra = 0.0
 		elif pos.y <= cubierta:
+			if not en_suelo and vel_y_tierra < -2.6:
+				t_aterriza = clampf(-vel_y_tierra / 26.0, .14, .28); son.toca("paso")
+				if anim != null and anim.current_animation == "aterrizar": anim.stop(true)
 			pos.y = cubierta; vel_y_tierra = 0.0; en_suelo = true
 		else: en_suelo = false
 		if en_suelo and Vector2(vel.x, vel.z).length() > .6:
@@ -614,15 +622,21 @@ func _postura(dt: float) -> void:
 	var v := (Vector2(vel.x, vel.z).length() if en_pie else vel.length()) if modo == "juego" else 0.0
 	var k := clampf(v / val("aletas"), 0.0, 1.0)
 	if en_pie:
-		if v > .35: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 10))
-		inc = lerpf(inc, 0.0, minf(1, dt * 10)); _roll = lerpf(_roll, 0.0, minf(1, dt * 10))
-		buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0, minf(1, dt * 10))
+		t_aterriza = maxf(0.0, t_aterriza - dt)
+		if v > .35: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * (10 if en_suelo else 6)))
+		inc = lerpf(inc, 0.0, minf(1, dt * 10))
+		var bank := clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.24, .24) * -clampf(v / V_TROTE, 0.0, 1.0) if v > .6 and en_suelo else 0.0
+		_roll = lerpf(_roll, bank, minf(1, dt * 8))
+		buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0 if en_suelo else clampf(-vel_y_tierra * .010, -.06, .08), minf(1, dt * 10))
 		buzo.position = buzo.position.lerp(Vector3.ZERO, minf(1, dt * 10)) # los pies del modelo están en su origen
-		cuerpo.position = pos; cuerpo.rotation = Vector3(0.0, giro, 0.0)
-		if vel_y_tierra < -2.2: _clip("caer", .25)
+		cuerpo.position = pos; cuerpo.rotation = Vector3(0.0, giro, _roll)
+		if not en_suelo:
+			if vel_y_tierra > -1.0 and anim.has_animation("saltar"): _clip("saltar", .08, 1.0)
+			else: _clip("caer", .22, 1.0)
+		elif t_aterriza > 0.0 and anim.has_animation("aterrizar") and (v < 2.2 or t_aterriza > .14): _clip("aterrizar", .07, 1.35 if v >= 2.2 else 1.05)
 		elif v > (2.7 if anim.current_animation == "correr" else 3.0): _al_paso("correr", v / V_TROTE)
 		elif v > .25: _al_paso("caminar", v / V_ANDAR)
-		else: _clip("quieto", .35)
+		else: _clip("quieto", .32)
 	elif estado_mov == "superficie":
 		if v > .45: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 7))
 		inc = lerpf(inc, 0.0, minf(1, dt * 6))
@@ -1003,8 +1017,14 @@ func _acciones() -> void:
 	elif pos.distance_to(mundo.arcade_pos) < 4.0: _acc("Echar una moneda", _maquinita)
 	elif estado_mov == "superficie" and Vector2(pos.x, pos.z).length() < 7.2: _acc("Subir al barco", subir_al_barco)
 func _saludo(k: String) -> String:
-	if k == "lia": return "Anoté %d especies de vuelta. Voy a necesitar otro cuaderno." % est.criaturas.size() if est.flota.size() >= 3 else "Tres reflectores, tres barcos. Espera a que la luz pase y entonces acércate."
-	return "Hoy saqué once redes. Mañana saco otras once." if not est.final else "¿La oyes? Tomás decía que cantaba para que nadie se perdiera."
+	if k == "lia":
+		if est.final: return "Tengo horas de grabación de Luna y Lucero cantando juntos. Este archipiélago volvió a tener voz."
+		if est.paso > idx("m_medusa"): return "La séptima nota sigue latiendo en el fondo de la fosa. Cuando bajes, estaré escuchando cada segundo en la radio."
+		if est.flota.size() >= 3: return "Ya anoté %d especies de vuelta y el agua se aclara cada tarde. Voy a necesitar otro cuaderno." % est.criaturas.size()
+		return "Tres barcos, tres reflectores. Espera a que el haz pase de largo y actúa rápido bajo el casco."
+	if est.final: return "¿La oyes? Tomás decía que Luna cantaba para que ningún marino se perdiera. Hoy me devolvió el camino a casa."
+	if est.paso > idx("fosa"): return "La caverna ya está abierta. Bajaría contigo si pudiera… saca a esa cría de ahí, Nilo."
+	return "Hoy saqué once redes viejas del banco. Me quedan treinta años de deuda con este mar, pero ya empecé a pagarla."
 func _leer(m: Dictionary) -> void:
 	est.mensajes.append(m.i); m.n.visible = false; est.monedas += 15; son.toca("descubre"); hud.avisar("%s  (%d de %d)" % [Datos.MENSAJES[m.i].txt, est.mensajes.size(), Datos.MENSAJES.size()], 9); _verificar_retos(); guardar()
 func _tomar_bitacora() -> void:
@@ -1461,10 +1481,20 @@ func _precio(h: Container, nom: String, x: String, listo: bool, inhabil: bool, f
 	b.custom_minimum_size = Vector2(178, 66); b.disabled = listo or inhabil; b.name = nom
 	if listo: b.add_theme_color_override("font_disabled_color", Color.WHITE); b.add_theme_stylebox_override("disabled", _estilo(Color("#2a9d6f"), 16, 10))
 	b.pressed.connect(f); h.add_child(b)
+func _frase_tienda(t: String) -> String:
+	if t == "isla":
+		if est.final: return "«Julián desayunó hoy en el taller por primera vez en treinta años. Todo empezó con tu barco en la bahía.»"
+		if est.paso > idx("ines2"): return "«Le leí la bitácora de Tomás a Julián. A veces la verdad tarda años en salir a flote, pero siempre llega.»"
+		if est.paso > idx("flota"): return "«Si encuentras algo de La Esperanza allá abajo, tráemelo. Necesito cerrar esa noche de una vez.»"
+		return "«Lo que el mar trae roto, aquí sale arreglado. Todo lo hice pensando en devolverle el aire al arrecife.»"
+	if est.final: return "«Anoche apagué el reflector un minuto solo para ver el agua brillar con el canto de Luna. Ya puedo descansar.»"
+	if est.traje >= 3: return "«Ese traje aguanta el abismo entero. Yo no pude bajar por el último náufrago; confío en ti para traer a Lucero.»"
+	if est.muros.has("muro_cristales"): return "«Desde la torre se ve resplandecer la gruta como en los viejos tiempos. Qué falta le hacía esto a la costa.»"
+	return "«Equipo de rescate. Usado en mil tormentas, pero nunca me dejó abajo.»"
 func _ver_tienda(q: VBoxContainer) -> void:
 	if tienda == "": tienda = "isla"
 	var d: Dictionary = Datos.TIENDAS[tienda]; var cab := HBoxContainer.new(); cab.add_theme_constant_override("separation", 18); q.add_child(cab); cab.add_child(_foto(Datos.GENTE[d.quien].foto, 130, 100))
-	_dos(cab, "%s  •  Tienes %d monedas" % [d.nombre, est.monedas], "«Lo que el mar trae roto, aquí sale arreglado.»" if tienda == "isla" else "«Equipo de rescate. Usado, pero nunca falló.»")
+	_dos(cab, "%s  •  Tienes %d monedas" % [d.nombre, est.monedas], _frase_tienda(tienda))
 	for k in Datos.HERRAMIENTAS:
 		var h: Dictionary = Datos.HERRAMIENTAS[k]
 		if h.donde != tienda or (k == "cepillo" and not est.herramientas.has(k)): continue
@@ -1488,7 +1518,7 @@ func _ver_historia(q: VBoxContainer) -> void:
 	for i in Datos.CAPITULOS.size():
 		var c := _tarjeta(q, i < cap)
 		if i > cap: _dos(c, "Capítulo %d" % (i + 1), "Aún no lo sabes."); continue
-		var v := _dos(c, "Capítulo %d. %s" % [i + 1, Datos.CAPITULOS[i]], "Terminado" if i < cap else "")
+		var v := _dos(c, "Capítulo %d. %s" % [i + 1, Datos.CAPITULOS[i]], Datos.RESUMEN_CAP[i] if i < cap else "")
 		if i == cap:
 			v.get_child(1).queue_free()
 			for k in Datos.HISTORIA.size():

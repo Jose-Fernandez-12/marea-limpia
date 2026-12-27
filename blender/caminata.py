@@ -21,10 +21,10 @@ def ciclo(w, K): # curva cíclica suave (Hermite) por claves (fase, valor)
 S = lambda x: math.sin(2*math.pi*x); C = lambda x: math.cos(2*math.pi*x)
 MODO = {
  # vel m/s; dur s por ciclo (dos pasos); apoyo: parte del ciclo con el pie en el suelo; z0: dónde cae el talón delante de la cadera
- 'caminar': dict(vel=1.8, dur=.88, apoyo=.61, z0=.40, pie=[(0, 20), (.11, 0), (.34, 0), (.48, -20), (.61, -50), (.76, -22), (.90, 14)], alza=[(.72, .055), (.86, .035)],
-   baja=.030, bote=.017, fase=.05, tronco=3, cad_giro=6, cad_caida=3.0, pecho=9, lado=.018, brazo=(20, -24), codo=(16, 34), abre=.17),
- 'correr': dict(vel=4.4, dur=.60, apoyo=.36, z0=.34, pie=[(0, 6), (.07, 0), (.18, 0), (.28, -24), (.36, -52), (.58, -62), (.80, -10)], alza=[(.50, .27), (.62, .33), (.78, .20), (.90, .07)],
-   baja=.075, bote=.034, fase=.16, tronco=9, cad_giro=8, cad_caida=3.5, pecho=14, lado=.010, brazo=(22, -44), codo=(78, 92), abre=.20)}
+ 'caminar': dict(vel=1.8, dur=.88, apoyo=.61, z0=.40, pie=[(0, 20), (.11, 0), (.34, 0), (.48, -20), (.61, -50), (.76, -22), (.90, 14)], alza=[(.72, .058), (.86, .036)],
+   baja=.032, bote=.020, fase=.05, tronco=5, pulso=1.0, cad_giro=8.5, cad_caida=4.2, pecho=12, lado=.020, brazo=(28, -28), codo=(14, 42), abre=.20, clav=(4.0, 2.0)),
+ 'correr': dict(vel=4.4, dur=.60, apoyo=.36, z0=.34, pie=[(0, 7), (.07, 0), (.18, 0), (.28, -25), (.36, -54), (.58, -66), (.80, -12)], alza=[(.50, .31), (.62, .39), (.78, .25), (.90, .08)],
+   baja=.096, bote=.042, fase=.16, tronco=16, pulso=2.6, cad_giro=14, cad_caida=6.5, pecho=24, lado=.016, brazo=(46, -54), codo=(66, 110), abre=.28, clav=(9.0, 5.0))}
 def pierna(w, M, a0, tal, bola):
     """Tobillo (z, y) y giro del pie. En el apoyo el punto que toca el suelo retrocede justo a la velocidad del avance."""
     L = M['vel']*M['dur']; w %= 1; f = lambda w: ciclo(w, M['pie']); T = M['apoyo']
@@ -36,6 +36,46 @@ def pierna(w, M, a0, tal, bola):
 def ciclo_alza(w, T, K):
     K = [(T, 0.)]+list(K)+[(1., 0.)]; i = max(k for k in range(len(K)-1) if K[k][0] <= w); m = lambda k: 0 if k in (0, len(K)-1) else (K[k+1][1]-K[k-1][1])/(K[k+1][0]-K[k-1][0]); h = K[i+1][0]-K[i][0]; t = (w-K[i][0])/h
     return K[i][1]*(2*t**3-3*t*t+1)+m(i)*h*(t**3-2*t*t+t)+K[i+1][1]*(3*t*t-2*t**3)+m(i+1)*h*(t**3-t*t)
+def suave_claves(u, K): # interpolación suave (no cíclica) entre claves (u, valor) en [0, 1]
+    K = sorted(K)
+    if u <= K[0][0]: return K[0][1]
+    if u >= K[-1][0]: return K[-1][1]
+    i = max(k for k in range(len(K)-1) if K[k][0] <= u)
+    (x0, a), (x1, b) = K[i], K[i+1]; t = (u-x0)/(x1-x0); t = t*t*(3-2*t)
+    return a+(b-a)*t
+def pose_aire(nom, u, a0):
+    """Devuelve (pelvis_offset, tor_dict, pies_meta, brazos_cfg, clav_cfg) para saltar, caer y aterrizar."""
+    K = suave_claves
+    if nom == 'saltar':
+        py = K(u, [(0, -.11), (.15, .03), (.45, .02), (.80, -.01), (1, -.02)])
+        tr = K(u, [(0, 18), (.16, 7), (.45, 11), (.80, 13), (1, 14)])
+        tw = K(u, [(0, 8), (.20, -7), (.55, -5), (1, -3)])
+        tor = {'pelvis': euler(tr*.35, tw*.5, 2.5*K(u, [(0, 0), (.25, 1), (1, .2)])), 'espalda1': euler(tr*.22, -tw*.3, 0), 'espalda2': euler(tr*.22, -tw*.4, 0), 'pecho': euler(tr*.21, -tw*.5, -2.0*K(u, [(0, 0), (.25, 1), (1, .2)])), 'cuello': euler(-tr*.42, tw*.4, 0), 'cabeza': euler(-tr*.48+K(u, [(0, 4), (.25, -4), (1, 2)]), tw*.3, 0)}
+        pL = (K(u, [(0, .14), (.18, .28), (.55, .24), (1, .16)]), K(u, [(0, .12), (.20, .42), (.55, .36), (1, .22)]), K(u, [(0, -10), (.20, -24), (.65, -18), (1, -14)]))
+        pR = (K(u, [(0, -.12), (.14, -.22), (.50, -.18), (1, -.11)]), K(u, [(0, a0), (.16, .14), (.50, .28), (1, .19)]), K(u, [(0, -35), (.16, -54), (.55, -36), (1, -24)]))
+        brL = (K(u, [(0, -26), (.22, 34), (.60, 28), (1, 22)]), K(u, [(0, 56), (.24, 72), (.60, 62), (1, 56)]), K(u, [(0, .28), (.28, .44), (1, .48)]), K(u, [(0, .06), (.30, .12), (1, .16)]))
+        brR = (K(u, [(0, 30), (.20, 58), (.58, 36), (1, 26)]), K(u, [(0, 74), (.22, 86), (.58, 66), (1, 58)]), K(u, [(0, .26), (.26, .40), (1, .48)]), K(u, [(0, -.14), (.28, .08), (1, .16)]))
+        cl = (K(u, [(0, 2), (.22, 10), (.60, 8), (1, 6)]), K(u, [(0, 4), (.22, 12), (.60, 8), (1, 6)]))
+        return np.array([0., py, 0.]), tor, {'L': pL, 'R': pR}, {'L': brL, 'R': brR}, {'L': cl[0], 'R': cl[1]}
+    if nom == 'caer':
+        s1, c1 = S(u), C(u)
+        py = -.02+.016*s1; tr = 14.+2.2*s1; tw = 4.5*c1
+        tor = {'pelvis': euler(tr*.36, tw*.5, 2.0*s1), 'espalda1': euler(tr*.22, -tw*.3, -1.0*s1), 'espalda2': euler(tr*.22, -tw*.4, -1.0*s1), 'pecho': euler(tr*.20, -tw*.5, -1.2*s1), 'cuello': euler(-tr*.42, tw*.35, 0), 'cabeza': euler(-tr*.46+2.0*c1, tw*.3, 0)}
+        pL = (.16+.04*s1, .22+.04*c1, -14.+5.*s1); pR = (-.11-.04*s1, .19-.04*c1, -24.-5.*s1)
+        brL = (22.+8.*s1, 56.+7.*c1, .48+.04*s1, .16+.04*c1); brR = (26.-8.*s1, 58.-7.*c1, .48-.04*s1, .16-.04*c1)
+        return np.array([0., py, 0.]), tor, {'L': pL, 'R': pR}, {'L': brL, 'R': brR}, {'L': 6.+2.*s1, 'R': 6.-2.*s1}
+    # aterrizar: amortiguación profunda de rodillas y rebote elástico a postura lista
+    py = K(u, [(0, -.04), (.28, -.21), (.44, -.19), (.78, -.05), (1, -.01)])
+    tr = K(u, [(0, 12), (.30, 23), (.52, 17), (.82, 5), (1, 2)])
+    tor = {'pelvis': euler(tr*.38, 2.0*K(u, [(0, 1), (.4, .5), (1, 0)]), 0), 'espalda1': euler(tr*.22, 0, 0), 'espalda2': euler(tr*.22, 0, 0), 'pecho': euler(tr*.18, -2.0*K(u, [(0, 1), (.4, .5), (1, 0)]), 0), 'cuello': euler(-tr*.42, 0, 0), 'cabeza': euler(-tr*.52, 0, 0)}
+    pL = (.08, a0, 0.); pR = (-.08, a0, 0.)
+    br = K(u, [(0, 20), (.30, -24), (.62, -10), (1, 0)])
+    cd = K(u, [(0, 56), (.30, 44), (.65, 30), (1, 20)])
+    ab = K(u, [(0, .42), (.30, .38), (.68, .26), (1, .20)])
+    lt = K(u, [(0, .14), (.30, .12), (1, .04)])
+    cl = K(u, [(0, 6), (.30, -4), (1, 0)])
+    return np.array([0., py, 0.]), tor, {'L': pL, 'R': pR}, {'L': (br, cd, ab, lt), 'R': (br, cd, ab, lt)}, {'L': cl, 'R': cl}
+SALTO = {'saltar': .46, 'caer': .56, 'aterrizar': .32}
 def hacer(ruta):
     b = open(ruta, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20+n]); bi = bytearray(b[28+n:]); ex = j['asset'].setdefault('extras', {}); an = ex.get('caminata')
     if an: bi = bi[:an[0]]; j['accessors'] = j['accessors'][:an[1]]; j['bufferViews'] = j['bufferViews'][:an[2]]
@@ -49,23 +89,26 @@ def hacer(ruta):
     print(os.path.basename(ruta), 'pierna', round(l1+l2, 3), 'tobillo', round(a0, 3), 'bola', round(bola, 3))
     for nom, M in MODO.items():
         Q = {k: [] for k in H}; T = []; corto = 0.; pat = 0.; pies = []
+        baj = M['baja']+max(0., .916-(l1+l2))*.85
         for i in range(N+1):
-            u = i/N; D = {None: np.eye(3)}; P = {}; tp = np.array([M['lado']*S(u+.05), -M['baja']-M['bote']*C(2*(u-M['fase'])), 0.]) # lo más bajo, al cargar el peso
-            tor = {'pelvis': euler(M['tronco']*.45, -M['cad_giro']*C(u), M['cad_caida']*S(u+.08)), 'espalda1': euler(M['tronco']*.2, M['cad_giro']*.5*C(u), -M['cad_caida']*.5*S(u+.08)), 'espalda2': euler(M['tronco']*.2, M['pecho']*.45*C(u), -M['cad_caida']*.4*S(u+.08)), 'pecho': euler(M['tronco']*.15, M['pecho']*.55*C(u), 0), 'cuello': euler(-M['tronco']*.4+1, -M['pecho']*.45*C(u), 0), 'cabeza': euler(-M['tronco']*.6+1.2*C(2*u), -M['pecho']*.45*C(u), 0)}
+            u = i/N; D = {None: np.eye(3)}; P = {}; tp = np.array([M['lado']*S(u+.05), -baj-M['bote']*C(2*(u-M['fase'])), 0.]) # lo más bajo, al cargar el peso
+            pul = M['pulso']*C(2*(u-M['fase'])); tr_ = M['tronco']+pul
+            tor = {'pelvis': euler(tr_*.38, -M['cad_giro']*C(u), M['cad_caida']*S(u+.08)), 'espalda1': euler(tr_*.22, M['cad_giro']*.55*C(u), -M['cad_caida']*.48*S(u+.08)), 'espalda2': euler(tr_*.22, M['pecho']*.45*C(u), -M['cad_caida']*.42*S(u+.08)), 'pecho': euler(tr_*.18, M['pecho']*.55*C(u), -M['cad_caida']*.32*S(u+.08)), 'cuello': euler(-tr_*.42+1, -M['pecho']*.45*C(u), 0), 'cabeza': euler(-tr_*.54+1.6*C(2*(u-M['fase'])), -M['pecho']*.48*C(u), 0)}
             meta = {}
             for l, f in (('L', 0.), ('R', .5)): (z, y), g = pierna(u+f, M, a0, tal, bola); meta[l] = (np.array([P0['pie.'+l][0]*.72, y, z]), g)
             for k in orden:
                 p = padre(k); l = k[-1]; sg = 1 if l == 'L' else -1; f = 0 if l == 'L' else .5; A = D[p]; P[k] = P[p]+A@(P0[k]-P0[p]) if p else P0[k]+tp
                 if k in tor: D[k] = A@tor[k]
+                elif k.startswith('clavicula'): s_ = .5-.5*C(u+f); d_ = 2*s_-1; D[k] = A@euler(0, -sg*M['clav'][0]*d_, sg*M['clav'][1]*d_)
                 elif k.startswith('muslo'):
                     v = meta[l][0]-P[k]; d = np.linalg.norm(v); m = (l1+l2)*.997; corto = max(corto, d-m); d = min(d, m); e = u_(v); c = (l1*l1+d*d-l2*l2)/(2*l1*d); q = np.array([sg*.05, 0, 1.]); q = u_(q-e*(q@e)); rod = P[k]+e*l1*c+q*l1*math.sqrt(max(0, 1-c*c)); D['tob'+l] = P[k]+e*d; D['rod'+l] = rod; D[k] = lleva(A@hijo(k, 'pantorrilla.'+l), u_(rod-P[k]))@A
                 elif k.startswith('pantorrilla'): D[k] = lleva(A@hijo(k, 'pie.'+l), u_(D['tob'+l]-P[k]))@A
                 elif k.startswith('pie'): D[k] = giro('y', sg*5)@giro('x', -meta[l][1]) # el pie manda en absoluto: plano, talón o punta
                 elif k.startswith('punta'): w = (u+f) % 1; g = meta[l][1]; D[k] = giro('y', sg*5)@giro('x', -g if g > 0 else -g*(.12 if w <= M['apoyo'] else min(1, .12+(w-M['apoyo'])*6))) # los dedos se quedan en el suelo al despegar
-                elif k.startswith('hombro'): s_ = .5-.5*C(u+f); a = M['brazo'][1]+(M['brazo'][0]-M['brazo'][1])*s_; D['br'+l] = s_; D['an'+l] = a; D[k] = lleva(A@hijo(k, 'antebrazo.'+l), u_([sg*M['abre'], -math.cos(rad(a)), math.sin(rad(a))]))@A
-                elif k.startswith('antebrazo'): s_ = D['br'+l]; a = D['an'+l]+M['codo'][0]+(M['codo'][1]-M['codo'][0])*s_; D['fa'+l] = a; D[k] = lleva(A@hijo(k, 'mano.'+l), u_([sg*(.04 if nom == 'caminar' else -.16), -math.cos(rad(a)), math.sin(rad(a))]))@A
+                elif k.startswith('hombro'): s_ = .5-.5*C(u+f); a = M['brazo'][1]+(M['brazo'][0]-M['brazo'][1])*s_; ab = M['abre']+(.08*(1-s_)-.05*s_ if nom == 'correr' else 0.0); D['br'+l] = s_; D['an'+l] = a; D[k] = lleva(A@hijo(k, 'antebrazo.'+l), u_([sg*ab, -math.cos(rad(a)), math.sin(rad(a))]))@A
+                elif k.startswith('antebrazo'): s_ = D['br'+l]; a = D['an'+l]+M['codo'][0]+(M['codo'][1]-M['codo'][0])*s_; lat = sg*(.06-.08*s_) if nom == 'caminar' else sg*(.05-.28*s_); D['fa'+l] = a; D[k] = lleva(A@hijo(k, 'mano.'+l), u_([lat, -math.cos(rad(a)), math.sin(rad(a))]))@A
                 elif k.startswith('mano'): # dedos en línea con el antebrazo; el pulgar mira al frente y arriba
-                    a = rad(D['fa'+l]-6); y = u_([sg*-.04, -math.cos(a), math.sin(a)]); z = np.array([sg*-.25, math.sin(a), math.cos(a)]); z = u_(z-y*(z@y)); D[k] = np.stack([np.cross(y, z), y, z], 1)@G0[k].T
+                    a = rad(D['fa'+l]-6); y = u_([sg*-.06, -math.cos(a), math.sin(a)]); z = np.array([sg*-.25, math.sin(a), math.cos(a)]); z = u_(z-y*(z@y)); D[k] = np.stack([np.cross(y, z), y, z], 1)@G0[k].T
                 else: D[k] = A
                 if k in Q:
                     q = m2q((D[p]@G0[p]).T@D[k]@G0[k] if p else D[k]@G0[k]); q = -q if Q[k] and Q[k][-1]@q < 0 else q; Q[k].append(q)
@@ -80,6 +123,40 @@ def hacer(ruta):
         def pista(k, ruta_, v, tipo): sa.append({'input': t, 'interpolation': 'LINEAR', 'output': dato(v, tipo)}); ch.append({'sampler': len(sa)-1, 'target': {'node': id_[k], 'path': ruta_}})
         pista('pelvis', 'translation', T, 'VEC3'); [pista(k, 'rotation', Q[k], 'VEC4') for k in H]
         i = [a['name'] for a in j['animations']].index(nom); j['animations'][i] = {'name': nom, 'channels': ch, 'samplers': sa}
+    for nom, dur in SALTO.items():
+        Q = {k: [] for k in H}; T = []
+        for i in range(N+1):
+            u = i/N; D = {None: np.eye(3)}; P = {}; tp, tor, pies_c, br_c, cl_c = pose_aire(nom, u, a0)
+            if nom == 'aterrizar': tp = tp.copy(); tp[1] -= max(0., .916-(l1+l2))*.5
+            meta = {l: (np.array([P0['pie.'+l][0]*(.86 if nom != 'aterrizar' else .95), pies_c[l][1], pies_c[l][0]]), pies_c[l][2]) for l in ('L', 'R')}
+            for k in orden:
+                p = padre(k); l = k[-1]; sg = 1 if l == 'L' else -1; A = D[p]; P[k] = P[p]+A@(P0[k]-P0[p]) if p else P0[k]+tp
+                if k in tor: D[k] = A@tor[k]
+                elif k.startswith('clavicula'): D[k] = A@euler(0, -sg*cl_c[l]*.5, sg*cl_c[l])
+                elif k.startswith('muslo'):
+                    v = meta[l][0]-P[k]; d = np.linalg.norm(v); m = (l1+l2)*.995; d = min(d, m); e = u_(v); c = (l1*l1+d*d-l2*l2)/(2*l1*d); q = np.array([sg*.08, 0, 1.]); q = u_(q-e*(q@e)); rod = P[k]+e*l1*c+q*l1*math.sqrt(max(0, 1-c*c)); D['tob'+l] = P[k]+e*d; D['rod'+l] = rod; D[k] = lleva(A@hijo(k, 'pantorrilla.'+l), u_(rod-P[k]))@A
+                elif k.startswith('pantorrilla'): D[k] = lleva(A@hijo(k, 'pie.'+l), u_(D['tob'+l]-P[k]))@A
+                elif k.startswith('pie'): D[k] = giro('y', sg*6)@giro('x', -meta[l][1])
+                elif k.startswith('punta'): g = meta[l][1]; D[k] = giro('y', sg*6)@giro('x', -g if nom != 'aterrizar' else 0.)
+                elif k.startswith('hombro'): a, _, ab, _ = br_c[l]; D['an'+l] = a; D[k] = lleva(A@hijo(k, 'antebrazo.'+l), u_([sg*ab, -math.cos(rad(a)), math.sin(rad(a))]))@A
+                elif k.startswith('antebrazo'): a0_, cd, _, lt = br_c[l]; a = a0_+cd; D['fa'+l] = a; D[k] = lleva(A@hijo(k, 'mano.'+l), u_([sg*lt, -math.cos(rad(a)), math.sin(rad(a))]))@A
+                elif k.startswith('mano'):
+                    a = rad(D['fa'+l]-8); y = u_([sg*-.04, -math.cos(a), math.sin(a)]); z = np.array([sg*-.25, math.sin(a), math.cos(a)]); z = u_(z-y*(z@y)); D[k] = np.stack([np.cross(y, z), y, z], 1)@G0[k].T
+                else: D[k] = A
+                if k in Q:
+                    q = m2q((D[p]@G0[p]).T@D[k]@G0[k] if p else D[k]@G0[k]); q = -q if Q[k] and Q[k][-1]@q < 0 else q; Q[k].append(q)
+            T.append(P['pelvis'])
+        def dato2(a, tipo, mm=False):
+            a = np.asarray(a, np.float32); bi.extend(b'\0'*(-len(bi) % 4)); j['bufferViews'].append({'buffer': 0, 'byteOffset': len(bi), 'byteLength': a.nbytes}); bi.extend(a.tobytes()); x = {'bufferView': len(j['bufferViews'])-1, 'componentType': 5126, 'count': len(a), 'type': tipo}
+            if mm: x['min'], x['max'] = [float(a.min())], [float(a.max())]
+            j['accessors'].append(x); return len(j['accessors'])-1
+        t = dato2(np.linspace(0, dur, N+1), 'SCALAR', True); sa = []; ch = []
+        def pista2(k, ruta_, v, tipo): sa.append({'input': t, 'interpolation': 'LINEAR', 'output': dato2(v, tipo)}); ch.append({'sampler': len(sa)-1, 'target': {'node': id_[k], 'path': ruta_}})
+        pista2('pelvis', 'translation', T, 'VEC3'); [pista2(k, 'rotation', Q[k], 'VEC4') for k in H]
+        noms = [a['name'] for a in j['animations']]
+        if nom in noms: j['animations'][noms.index(nom)] = {'name': nom, 'channels': ch, 'samplers': sa}
+        else: j['animations'].append({'name': nom, 'channels': ch, 'samplers': sa})
+        print(f"  {nom}: {dur:.2f} s ({len(ch)} pistas)")
     bi.extend(b'\0'*(-len(bi) % 4)); j['buffers'][0]['byteLength'] = len(bi); t = json.dumps(j, separators=(',', ':')).encode(); t += b' '*(-len(t) % 4)
     open(ruta, 'wb').write(struct.pack('<4sII', b'glTF', 2, 28+len(t)+len(bi))+struct.pack('<I4s', len(t), b'JSON')+t+struct.pack('<I4s', len(bi), b'BIN\0')+bi)
 if __name__ == '__main__':
