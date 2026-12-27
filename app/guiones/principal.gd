@@ -1,7 +1,7 @@
 extends Node3D
 var ARCHIVO := "user://partida.json"
 const MAPA_N := 224
-const MAPA_R := 262.0
+const MAPA_R := 276.0
 var est := {}
 var modo := "carga" # carga, titulo, juego, paso, puzzle, panel, charla, rescate
 var estado_mov := "agua" # agua, superficie, tierra, barco
@@ -778,7 +778,7 @@ func _recoger(dt: float) -> void:
 	for q in volando.duplicate():
 		q.va += dt * (1.7 if q.lento else 2.8); var k := minf(1.0, q.va); q.nodo.position = q.p.lerp(centro, k * k); q.nodo.scale = Vector3.ONE * q.esc * (1 - k * .75); q.nodo.rotate_y(dt * 9)
 		if k < 1.0: continue
-		volando.erase(q); q.vivo = false; q.nodo.visible = false; son.toca("recoge", randf_range(.92, 1.12)); mundo.limpiar(q); _cuenta_zona(q.zona); _verificar_retos(); guardar()
+		volando.erase(q); q.vivo = false; q.nodo.visible = false; son.toca("recoge", randf_range(.92, 1.12)); mundo.limpiar(q); _cuenta_zona(q.zona); _zona_lista(q.zona); _verificar_retos(); guardar()
 		if est.basura.size() == 1: hud.avisar("¡Bien! Donde limpias, el color vuelve", 3.5)
 		elif limpio() >= 1.0: son.toca("mejora"); hud.avisar("¡El mar está 100 % limpio! No queda ni una tapita.", 8)
 	var r := val("guante")
@@ -813,7 +813,7 @@ func _remover(m: Dictionary) -> void:
 		m.golpes += 3 if asp else 1; _polvo(m.p)
 		if m.golpes < 3: m.n.scale = Vector3.ONE * m.esc * (1.0 - .24 * m.golpes); return
 		m.vivo = false; m.n.visible = false; est.montones.append(m.id); est.monedas += m.valor; son.toca("mejora"); son.toca("moneda"); hud.avisar("Sacaste %s: +%d monedas" % [m.get("nombre", "un montón de basura"), m.valor], 2.6)
-		mundo.limpiar(m); _cuenta_zona(m.zona); _verificar_retos(); guardar())
+		mundo.limpiar(m); _cuenta_zona(m.zona); _zona_lista(m.zona); _verificar_retos(); guardar())
 func _romper(m: Dictionary) -> void:
 	if _falta(m.d.herramienta): son.toca("lleno"); hud.avisar(_donde(m.d.herramienta), 4); return
 	usar(m.d.herramienta, m.p, 1.3, func():
@@ -920,7 +920,8 @@ func _descubrir(dt: float) -> void:
 	if t_vuelven > 0.0: return
 	t_vuelven = 1.0; _avisar_vuelta(); _pisar_isla()
 	var z := mundo.zona_en(pos.x, pos.z)
-	if not z.is_empty() and z.id != zona_act and (not z.has("oculta") or est.zonas_ocultas.has(z.oculta)) and Vector2(pos.x, pos.z).distance_to(z.c) < z.r: zona_act = z.id; hud.rotular(z.nombre, "%d %% limpio" % _pct(z.id))
+	if not z.is_empty() and z.id != zona_act and (not z.has("oculta") or est.zonas_ocultas.has(z.oculta)) and Vector2(pos.x, pos.z).distance_to(z.c) < z.r: 
+		zona_act = z.id; var pc := _pct(z.id); var fa := _que_falta(_pendientes(z.id)) if pc >= 80 else ""; hud.rotular(z.nombre, "%d %% limpio%s" % [pc, "" if fa == "" else ": " + fa])
 func _pisar_isla() -> void: # la primera vez que pones un pie en cada isla queda en el mapa
 	if estado_mov != "tierra": return
 	for q in Datos.ISLAS:
@@ -931,6 +932,28 @@ func _abrir_cofre(q: Dictionary) -> void:
 	usar("", q.p, 1.2, func():
 		if est.cofres.has(q.id): return
 		est.cofres.append(q.id); est.monedas += int(q.d.premio); _tapa_cofre(q, true); son.toca("mejora"); son.toca("moneda"); gesticula("celebrar", 1.8); hud.avisar("%s  +%d monedas  (%d de %d cofres)" % [q.d.txt, q.d.premio, est.cofres.size(), Datos.COFRES.size()], 7); _verificar_retos(); guardar())
+# Lo que falta para el 100 %: basura suelta y también montones, autos hundidos y camas.
+func _pendientes(z := "") -> Array:
+	var f := func(q): return q.vivo and (z == "" or q.zona == z)
+	return mundo.basura.filter(func(q): return q.va == 0 and f.call(q)) + mundo.montones.filter(f)
+func _traba(q: Dictionary) -> String: # por qué todavía no se puede sacar; vacío si ya se puede
+	if q.get("cueva", "") != "" and not est.muros.has(q.cueva): return "tras una barrera"
+	if q.has("tipo") and _falta(Datos.BASURA[q.tipo].get("herramienta", "")): return "pide " + Datos.HERRAMIENTAS[Datos.BASURA[q.tipo].herramienta].nombre.to_lower()
+	return "más hondo que tu traje" if -q.p.y > val("traje") + 1.0 else ""
+func _el_mas_cercano(l: Array): # primero lo que ya se puede sacar
+	var m = null; var d := 1e18
+	for q in l:
+		var e: float = q.p.distance_squared_to(pos) + (1e9 if _traba(q) != "" else 0.0)
+		if e < d: d = e; m = q
+	return m
+func _nombre_de(q: Dictionary) -> String: var t := _traba(q); return q.nombre.substr(0, 1).to_lower() + q.nombre.substr(1) + (" (%s)" % t if t != "" else "")
+func _que_falta(l: Array) -> String:
+	if l.is_empty(): return ""
+	if l.size() > 3: var m: int = l.filter(func(q): return not q.has("tipo")).size(); return "faltan %d%s" % [l.size(), "" if m == 0 else ", %d de ellos grandes" % m if m > 1 else ", uno de ellos grande"]
+	return ("falta " if l.size() == 1 else "faltan ") + " y ".join(l.map(_nombre_de)) if l.size() < 3 else "faltan %s, %s y %s" % l.map(_nombre_de)
+func _zona_lista(z: String) -> void: # aviso al dejar una zona al 100 %
+	if not _pendientes(z).is_empty(): return
+	var d: Dictionary = Datos.de(Datos.ZONAS, z); son.toca("mejora"); hud.rotular(d.nombre, "¡100 % limpio!", 4.5)
 func _pct(z: String) -> int:
 	for q in mundo.progreso_zonas(): if q.id == z: return q.pct
 	return 0
@@ -970,7 +993,7 @@ func _acciones() -> void:
 		for k in q.pts:
 			if not q.pts[k].hecho and q.pts[k].p.distance_to(pos) < 3.8: _acc(Datos.SABOTAJES[k].nombre, _sabotear.bind(q, k)); return
 	for m in mundo.montones:
-		if m.vivo and m.p.distance_to(pos) < 2.6 + m.esc: _acc("Aspirar montón" if est.herramientas.has("aspiradora") else "Remover montón", _remover.bind(m)); return
+		if m.vivo and m.p.distance_to(pos) < 2.6 + m.esc: _acc(("Aspirar " if est.herramientas.has("aspiradora") else "Remover ") + m.nombre.get_slice(" ", 1), _remover.bind(m)); return
 	for q in mundo.cofres:
 		if not est.cofres.has(q.id) and q.p.distance_to(pos) < 3.2: _acc("Abrir el cofre", _abrir_cofre.bind(q)); return
 	for m in mundo.mensajes:
@@ -1242,17 +1265,24 @@ func _txt_paso(q: Dictionary) -> String:
 	return q.txt
 func _objetivo(dt: float) -> void:
 	t_meta -= dt
-	if ruta_fija != null and ruta_fija.p.distance_to(pos) < 6.5: hud.avisar("Llegaste a: %s" % ruta_fija.nombre, 2.4); ruta_fija = null
+	if ruta_fija != null and not ruta_fija.has("zona") and ruta_fija.p.distance_to(pos) < 6.5: hud.avisar("Llegaste a: %s" % ruta_fija.nombre, 2.4); ruta_fija = null
 	if t_meta < 0:
 		t_meta = .35; _historia()
 		if modo != "juego": return
 		_revisar_ocultas()
 		if modo != "juego": return
 		cerca_p = _cerca(); var q := paso()
-		if ruta_fija != null: meta_txt = "Rumbo a: %s" % ruta_fija.nombre; meta_p = ruta_fija.p
+		if ruta_fija != null and ruta_fija.has("zona"): # la guía salta sola de una pieza a la siguiente hasta terminar la zona
+			var l := _pendientes(ruta_fija.zona); var m = _el_mas_cercano(l)
+			if m == null: hud.avisar("%s quedó al 100 %%" % ruta_fija.nombre, 4); ruta_fija = null
+			else: ruta_fija.p = m.p; ruta_fija.txt = "%s: %s" % [ruta_fija.nombre, "falta" if l.size() == 1 else "faltan %d. Sigue" % l.size()] + " " + _nombre_de(m)
+		if ruta_fija != null and ruta_fija.has("zona"): meta_txt = ruta_fija.txt; meta_p = ruta_fija.p
+		elif ruta_fija != null: meta_txt = "Rumbo a: %s" % ruta_fija.nombre; meta_p = ruta_fija.p
 		elif est.carga >= val("bolsa") - 1 and q.get("t") in [null, "basura", "zona", "herramienta", "mejora", "descarga"]: meta_txt = "Bolsa llena: descárgala"; meta_p = _estacion_cercana()
 		elif not q.is_empty(): meta_txt = _txt_paso(q); meta_p = _donde_paso(q)
-		elif cerca_p != null: meta_txt = "Termina de limpiar el mar: %d %%" % int(limpio() * 100); meta_p = cerca_p
+		elif limpio() < 1.0:
+			var m = _el_mas_cercano(_pendientes()); meta_txt = "Termina de limpiar el mar: %d %%" % int(limpio() * 100); meta_p = null
+			if m != null: meta_txt += ". Cerca: " + _nombre_de(m); meta_p = m.p
 		else: meta_txt = "Mar limpio. ¡Gracias!"; meta_p = null
 	hud.marcas = []
 	if desafios.ocupado():
@@ -1273,7 +1303,7 @@ func _objetivo(dt: float) -> void:
 	if est.paso == idx("flota"):
 		for b in mundo.flota: if not b.fuera: for k in b.pts.values(): if not k.hecho and k.p.distance_to(pos) < 45.0 and k.p != meta_p: _marca(k.p, "X", Hud.CORAL, true)
 	if t_sonar > 0.0:
-		var pings := mundo.basura_cerca(pos, 48.0).filter(func(q): return q.va == 0 and q.p.distance_to(pos) > 4.0); pings.sort_custom(func(a, b): return a.p.distance_squared_to(pos) < b.p.distance_squared_to(pos))
+		var pings: Array = mundo.basura_cerca(pos, 48.0).filter(func(q): return q.va == 0 and q.p.distance_to(pos) > 4.0) + mundo.montones.filter(func(q): return q.vivo and q.p.distance_to(pos) > 4.0 and q.p.distance_to(pos) < 60.0); pings.sort_custom(func(a, b): return a.p.distance_squared_to(pos) < b.p.distance_squared_to(pos))
 		for i in mini(4, pings.size()): _marca(pings[i].p, "•", Hud.CIAN, true, false, true)
 	var vistos := 0; var alcance := 62.0 if t_sonar > 0.0 else 30.0
 	for q in mundo.criaturas:
@@ -1599,10 +1629,11 @@ func _asegurar_cache_mapa() -> void:
 	for y in MAPA_N:
 		for x in MAPA_N:
 			var p := Vector2(1.0 - (x + .5) / MAPA_N * 2.0, 1.0 - (y + .5) / MAPA_N * 2.0) * MAPA_R
-			_mapa_h[y * MAPA_N + x] = mundo.altura(p.x, p.y) if p.length() <= 257.0 else -999.0
+			_mapa_h[y * MAPA_N + x] = mundo.altura(p.x, p.y) if p.length() <= Datos.LIMITE + 2.0 else -999.0
 
-func _fijar_ruta(p: Vector3, nombre: String, tipo: String) -> void:
+func _fijar_ruta(p: Vector3, nombre: String, tipo: String, zona := "") -> void:
 	ruta_fija = {"p": p, "nombre": nombre, "tipo": tipo}
+	if zona != "": ruta_fija.zona = zona; ruta_fija.txt = nombre
 	t_meta = 0.0
 	cerrar()
 	hud.avisar("Guía activada: %s" % nombre, 2.8)
@@ -1664,18 +1695,14 @@ func _ver_mapa(q: VBoxContainer) -> void:
 	for e in mundo.estaciones:
 		if (e.id.begins_with("boya") and not est.boyas.has(e.id)) or (e.id == "palmar" and not est.islas.has(e.id)) or (e.id in ["isla", "faro"] and not est.salio_mar and e.id == "faro"): continue
 		var b := _boton(e.nombre, Hud.MAR, Color("#0b5e6d"), Color.WHITE, 17); b.custom_minimum_size = Vector2(0, 42); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.disabled = aqui.is_empty() or aqui.id == e.id or (e.id == "faro" and est.paso <= idx("bruno1")); b.name = "viaje_" + e.id; b.pressed.connect(func(): _viajar_a(e.llegada)); g.add_child(b)
-	v.add_child(_label("Zonas", 19, Hud.MAR, true)); var zg := GridContainer.new(); zg.columns = 2; zg.add_theme_constant_override("h_separation", 8); zg.add_theme_constant_override("v_separation", 5); v.add_child(zg)
+	v.add_child(_label("Zonas: toca una y te guío a lo que falta", 19, Hud.MAR, true)); var zg := GridContainer.new(); zg.columns = 2; zg.add_theme_constant_override("h_separation", 8); zg.add_theme_constant_override("v_separation", 5); v.add_child(zg)
 	for z in mundo.progreso_zonas():
 		if z.id in secretas: continue
-		var b := _boton("%s  %d %%" % [z.nombre, z.pct], Color("#bfe9d3") if z.pct >= 100 else Color("#dcefeb"), Color.TRANSPARENT, Hud.TINTA, 16); b.alignment = HORIZONTAL_ALIGNMENT_LEFT; b.custom_minimum_size = Vector2(0, 38); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(func(): _fijar_ruta(mundo.suelo(z.c.x, z.c.y, 4.0) if z.pct >= 100 else _en_zona(z.id), z.nombre, "zona")); zg.add_child(b)
+		var b := _boton("%s  %d %%%s" % [z.nombre, z.pct, "" if z.pct >= 100 or z.pct < 60 else "  (%d)" % (z.total - z.limpio)], Color("#bfe9d3") if z.pct >= 100 else Color("#dcefeb"), Color.TRANSPARENT, Hud.TINTA, 16); b.alignment = HORIZONTAL_ALIGNMENT_LEFT; b.custom_minimum_size = Vector2(0, 38); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func(): _fijar_ruta(mundo.suelo(z.c.x, z.c.y, 4.0), z.nombre, "zona", "" if z.pct >= 100 else z.id)); b.name = "zona_" + z.id; zg.add_child(b)
 	var fila := HBoxContainer.new(); fila.add_theme_constant_override("separation", 8); v.add_child(fila)
 	if ruta_fija != null: var b_off := _boton("Quitar ruta", Hud.SOL, Color("#c98a00"), Hud.TINTA, 18); b_off.pressed.connect(func(): ruta_fija = null; abrir("Mapa")); fila.add_child(b_off)
 	var b := _boton("Empezar de cero", Color(Hud.TINTA, .08), Color.TRANSPARENT, Hud.TINTA, 18); b.name = "borrar"; fila.add_child(b)
 	b.pressed.connect(func():
 		if b.has_meta("ya"): est = nueva(); _escribir(); modo = "carga"; get_tree().reload_current_scene()
 		else: b.set_meta("ya", true); b.text = "Toca otra vez para borrar")
-func _en_zona(z: String) -> Vector3:
-	var d := 1e9; var m := pos
-	for q in mundo.basura: if q.vivo and q.zona == z and q.p.distance_squared_to(pos) < d: d = q.p.distance_squared_to(pos); m = q.p
-	return m
