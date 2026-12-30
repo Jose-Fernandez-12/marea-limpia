@@ -54,6 +54,7 @@ var pato_pos: Vector3
 var domo: MeshInstance3D
 var superficie: MeshInstance3D
 var plancton: MultiMeshInstance3D
+var destellos: MultiMeshInstance3D; var t_destellos := 0.0
 var rayos: Array = []
 var haz_faro: MeshInstance3D
 var sonar_nodo: MeshInstance3D
@@ -235,7 +236,7 @@ func material(m: MeshInstance3D, relieve := false) -> ShaderMaterial:
 	var o: BaseMaterial3D = m.mesh.surface_get_material(0) if m.mesh and m.mesh.get_surface_count() > 0 else null
 	var con_n: bool = relieve and o != null and o.normal_texture != null
 	var s := ShaderMaterial.new()
-	s.shader = load("res://shaders/cuerpo_hoja.gdshader" if con_n and Datos.HOJAS.has(m.name.get_slice("_alto", 0)) else "res://shaders/cuerpo_relieve.gdshader" if con_n else "res://shaders/cuerpo.gdshader")
+	s.shader = load("res://shaders/cuerpo_hoja.gdshader" if con_n and Datos.HOJAS.has(m.name.get_slice("_alto", 0)) else "res://shaders/cuerpo_doble.gdshader" if con_n and m.name.get_slice("_alto", 0) in ["naufragio", "muro_basura"] else "res://shaders/cuerpo_relieve.gdshader" if con_n else "res://shaders/cuerpo.gdshader")
 	s.set_shader_parameter("albedo", o.albedo_texture if o and o.albedo_texture else _blanca())
 	s.set_shader_parameter("caustica", caustica)
 	s.set_shader_parameter("vida", tex_vida)
@@ -394,6 +395,8 @@ func _agua() -> void:
 	var qp := QuadMesh.new(); qp.size = Vector2(.075, .075); mm.mesh = qp; mm.instance_count = 170
 	for i in 170: mm.set_instance_transform(i, Transform3D(Basis(), Vector3(azar.randf(), azar.randf(), azar.randf()) * 34.0))
 	plancton = MultiMeshInstance3D.new(); plancton.multimesh = mm; plancton.material_override = mat_agua(3); plancton.custom_aabb = AABB(Vector3.ONE * -500, Vector3.ONE * 1000); add_child(plancton)
+	var qd := QuadMesh.new(); qd.size = Vector2.ONE; var md := MultiMesh.new(); md.transform_format = MultiMesh.TRANSFORM_3D; md.mesh = qd; md.instance_count = 60; md.visible_instance_count = 0
+	destellos = MultiMeshInstance3D.new(); destellos.multimesh = md; destellos.material_override = mat_agua(9); destellos.material_override.render_priority = 9; destellos.custom_aabb = AABB(Vector3.ONE * -500, Vector3.ONE * 1000); add_child(destellos)
 	sonar_nodo = MeshInstance3D.new()
 	var es := SphereMesh.new(); es.radius = 1.0; es.height = 2.0; es.radial_segments = 28; es.rings = 16
 	var mat_son := mat_agua(7, {"fase": 0.0, "fuerza": 0.9}); mat_son.render_priority = 10
@@ -503,12 +506,18 @@ func _islas_deco() -> void:
 				var cz := c + Vector2(6.5, -6.0); pieza("choza", Vector3(cz.x, .55, cz.y), .6, 1.0, variante("choza", viva)).visibility_range_end = 190.0; for s in [Vector2(-1.9, -1.6), Vector2(1.9, -1.6), Vector2(-1.9, 1.6), Vector2(1.9, 1.6)]: chocar(Vector3(cz.x + s.x, -1.2, cz.y + s.y), .3)
 			"farallones":
 				for k in [["arco_marino", 0.0, 0.0, .55, 1.0, [[-12.5, 5.6], [12.4, 6.0]]], ["farallon_a", 25.0, 12.0, 1.1, 1.0, [[0.0, 6.2]]], ["farallon_a", -24.0, -12.0, 3.4, .78, [[0.0, 5.0]]], ["farallon_b", -21.0, 19.0, 2.0, 1.0, [[0.0, 7.0]]], ["farallon_b", 15.0, -21.0, 5.0, .85, [[0.0, 6.2]]], ["farallon_b", 3.0, 26.0, .4, .55, [[0.0, 4.0]]]]:
-					var n := pieza(k[0], Vector3(c.x + k[1], 0, c.y + k[2]), k[3], k[4], variante(k[0], viva)); n.visibility_range_end = 260.0
-					for b in k[5]: for y in [-9.0, -4.0, 1.0, 6.0]: chocar(n.transform * Vector3(b[0], y, 0), b[1] * k[4] * (1.12 if y < -2.0 else .9)); u.append(Vector3(c.x + k[1], c.y + k[2], 6.0))
+					var n := pieza(k[0], Vector3(c.x + k[1], 0, c.y + k[2]), k[3], k[4], variante(k[0], viva)); n.visibility_range_end = 260.0; var raiz := _echa_raiz(n)
+					for b in k[5]: for y in [-9.0, -4.0, 1.0, 6.0] + ([raiz * .62, raiz * .86] if raiz < -14.0 else []): chocar(n.transform * Vector3(b[0], y, 0), b[1] * k[4] * (1.12 if y < -2.0 else .9)); u.append(Vector3(c.x + k[1], c.y + k[2], 6.0))
 				_siembra("roca_b", q, 12, 3.0, 14.0, -5.0, 3.0, .8, 2.0, variante("roca_b", viva), 1.4, u, 120.0); _siembra("pasto_isla", q, 24, 2.0, 14.0, 1.0, 3.0, .6, 1.0, pas, 0.0, u, 46.0)
 	var es: Vector2 = Datos.FARO + Vector2(5.4, 3.6); var ep := suelo(es.x, es.y, -.2); pieza("estatua_ballena", ep, atan2(-es.x, -es.y), .8, variante("estatua_ballena", viva)).visibility_range_end = 140.0; chocar(ep + Vector3(0, 1.0, 0), 1.5)
 	for q in Datos.COFRES:
 		var n := pieza("cofre", suelo(q.p.x, q.p.y, .02), 0.0, 1.0, variante("cofre", {"usa_vida": 0.0, "brillo": .10})); n.basis = Basis(Quaternion(Vector3.UP, normal(q.p.x, q.p.y))) * Basis(Vector3.UP, q.giro); n.visibility_range_end = 90.0; cofres.append({"id": q.id, "d": q, "n": n, "p": n.position + Vector3(0, .5, 0)})
+func _echa_raiz(n: MeshInstance3D) -> float: # alarga la parte hundida del peñasco hasta enterrarla en el fondo; devuelve su nueva base
+	var a: Array = n.mesh.surface_get_arrays(0); var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var base: float = n.mesh.get_aabb().position.y; var fondo := base
+	for p in v: if p.y < base * .8: var w: Vector3 = n.transform * p; fondo = minf(fondo, (altura(w.x, w.z) - 1.0) / n.scale.y)
+	if fondo >= base: return base
+	for i in v.size(): if v[i].y < -2.0: v[i].y = -2.0 + (v[i].y + 2.0) * (fondo + 2.0) / (base + 2.0)
+	a[Mesh.ARRAY_VERTEX] = v; var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); m.resource_name = n.mesh.resource_name; n.mesh = m; return fondo
 func _frente_muelle(isla: Vector2) -> Vector3:
 	var q := isla + (Vector2.ZERO - isla).normalized() * 26.0
 	while altura(q.x, q.y) > -2.4 and q.distance_to(isla) < 70.0: q += (Vector2.ZERO - isla).normalized()
@@ -551,9 +560,9 @@ func _escenarios() -> void:
 	for q in [[-5.2, 1.5, .9], [5.2, 1.5, 1.15], [-3.6, -4.2, 1.2], [3.6, -4.2, .7]]: _monta(r, "columna", q[0], q[1], q[0], q[2], [[0, 1.6, 0, .8]])
 	for q in Datos.ESTATUAS: r.position = suelo(q[1], q[2]); r.rotation.y = q[3]; _monta(r, q[0], 0, 0, 0, q[4], [[0, 1.4, 0, 1.4]], -.25)
 func _adornos() -> void: # caracoles en las playas, riscos en las laderas, boyas de la flota y la brújula del capitán
-	var st := azar.state; azar.seed = 77; var mc := variante("caracol", {"usa_vida": 0.0}); var mr := {"risco": variante("risco", {"usa_vida": .5}), "risco_b": variante("risco_b", {"usa_vida": .5})}; var mb := variante("boya_negra", {"usa_vida": 0.0, "flota": .12})
+	var st := azar.state; azar.seed = 77; var mc := variante("caracol", {"usa_vida": 0.0}); var mb := variante("boya_negra", {"usa_vida": 0.0, "flota": .12})
 	for q in Datos.ISLAS: # un grupo por isla: lo lejano no se dibuja
-		var n := 0; var ca := []; var ri := {"risco": [], "risco_b": []}
+		var n := 0; var ca := []; var ri := []; var ro := {"roca_a": [], "roca_b": [], "roca_c": []}
 		for i in 400:
 			if n >= 9: break
 			var p: Vector2 = q.p + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(.3, 1.0) * q.r; var h := altura(p.x, p.y)
@@ -565,10 +574,11 @@ func _adornos() -> void: # caracoles en las playas, riscos en las laderas, boyas
 		for i in 400: # riscos a medio camino entre la playa y el fondo
 			if n >= 4: break
 			var p: Vector2 = q.p + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(.8, 1.5) * q.r; var h := altura(p.x, p.y)
-			if h > -6.0 or h < -15.0 or not _libre(p.x, p.y, 7.0) or ri.risco.any(func(o): return Vector2(o.origin.x, o.origin.z).distance_to(p) < 14.0) or ri.risco_b.any(func(o): return Vector2(o.origin.x, o.origin.z).distance_to(p) < 14.0): continue
-			var tr := _tr(p.x, p.y, .8, 1.35, .35, .06); ri["risco" if n % 2 else "risco_b"].append(tr); n += 1
-			for x in [-2.2, 0.0, 2.2]: chocar(tr * Vector3(x, 1.3, 0), 2.0 * tr.basis.x.length())
-		for k in ri: grupo(k, ri[k], mr[k], 70.0 + q.r)
+			if h > -6.0 or h < -15.0 or not _libre(p.x, p.y, 7.0) or ri.any(func(o): return o.distance_to(p) < 14.0): continue
+			ri.append(p); n += 1; var e := azar.randf_range(.85, 1.3); var g := azar.randf() * TAU # un risco: tres o cuatro peñas macizas encimadas, enteras por todos lados
+			for x in [["roca_a", 0.0, 0.0, 3.3], ["roca_c", 3.0, .7, 3.0], ["roca_b", -2.9, .5, 2.6], ["roca_a", 1.1, 2.6, 1.7]]:
+				var w := p + Vector2(x[1], x[2]).rotated(g) * e; var tr := _asienta(x[0], _tr(w.x, w.y, x[3] * e, x[3] * e, .12, .10), .4); ro[x[0]].append(tr); chocar(tr.origin + Vector3(0, x[3] * e * .4, 0), x[3] * e * .84)
+		for k in ro: grupo(k, ro[k], null, 70.0 + q.r)
 	for d in Datos.FLOTA: # boyas negras alrededor de cada barco ilegal
 		var bo := []
 		for i in 4: var a := i * TAU / 4.0 + .5; bo.append(Transform3D(Basis.from_euler(Vector3(azar.randf_range(-.25, .25), a, azar.randf_range(-.25, .25))).scaled(Vector3.ONE * .8), Vector3(d.p.x + cos(a) * 17.0, .1, d.p.y + sin(a) * 17.0)))
@@ -620,6 +630,8 @@ func _cuevas_deco() -> void:
 				if d.p.distance_to(q.c2 + Vector2(l.x, l.z)) < m: return false
 			for d in Datos.COFRES:
 				if d.p.distance_to(q.c2 + Vector2(l.x, l.z)) < 2.4: return false
+			for d in Datos.RESCATES: # ni columnas ni cristales tapan a un animal atrapado
+				if d.pos2.distance_to(q.c2 + Vector2(l.x, l.z)) < m * (1.25 if luna else .9): return false
 			return true
 		var roca_t: TriangleMesh = malla("cueva_" + q.id)[0].generate_triangle_mesh()
 		var techo := func(l: Vector3) -> float: # techo verdadero, para que nada cuelgue del aire
@@ -732,6 +744,15 @@ func _tr(x: float, z: float, a: float, b: float, hunde := .12, inclina := .16) -
 	var e := azar.randf_range(a, b); var n := normal(x, z).lerp(Vector3.UP, .6).normalized()
 	var ba := Basis(Quaternion(Vector3.UP, n)) * Basis.from_euler(Vector3(azar.randf_range(-inclina, inclina), azar.randf() * TAU, azar.randf_range(-inclina, inclina)))
 	return Transform3D(ba.scaled(Vector3.ONE * e), suelo(x, z, -hunde * e))
+var _bases := {}
+func _asienta(n: String, tr: Transform3D, tope := .5) -> Transform3D: # hunde la roca hasta que la ladera le tape la base
+	if not _bases.has(n):
+		var cj := caja_de(n); var r := PackedVector3Array(); var v: PackedVector3Array = malla(n)[0].surface_get_arrays(0)[Mesh.ARRAY_VERTEX]; var salto := maxi(1, v.size() / 1500)
+		for i in range(0, v.size(), salto): if v[i].y < cj.position.y + cj.size.y * .16: r.append(v[i])
+		_bases[n] = r
+	var baja := 0.0
+	for v in _bases[n]: var p: Vector3 = tr * v; baja = maxf(baja, p.y - altura(p.x, p.z) + .04)
+	tr.origin.y -= minf(baja, caja_de(n).size.y * tr.basis.y.length() * tope); return tr
 var _apoyos := {}
 func _apoyo(n: String) -> Array: # puntos de la roca donde puede crecer un coral: [punto, normal]
 	if not _apoyos.has(n):
@@ -764,7 +785,7 @@ func _jardines() -> void:
 		if grandes.size() >= 44: break
 		var q := Vector2.from_angle(azar.randf() * TAU) * sqrt(azar.randf()) * 235.0; var e := azar.randf_range(.8, 2.1)
 		if not _libre(q.x, q.y, 6.0) or altura(q.x, q.y) > -7.0 or c.any(func(o): return o.distance_to(q) < 10.0) or grandes.any(func(o): return Vector2(o.origin.x, o.origin.z).distance_to(q) < 17.0): continue
-		var tr := _tr(q.x, q.y, e, e, .08); grandes.append(tr)
+		var tr := _asienta("roca_grande", _tr(q.x, q.y, e, e, .08)); grandes.append(tr)
 		for x in [-1.5, 0.0, 1.5]: chocar(tr * Vector3(x, .55, 0), e * 1.12)
 	var pg := {}
 	for tr in grandes:
@@ -780,7 +801,7 @@ func _jardines() -> void:
 		for i in azar.randi_range(2, 4):
 			var p: Vector2 = g + Vector2.from_angle(azar.randf() * TAU) * azar.randf() * 3.4; var e := azar.randf_range(1.5, 3.6) * (1.35 if fondo < -50.0 else 1.0)
 			if not _libre(p.x, p.y, e * .6): continue
-			var rn: String = ["roca_b", "roca_a", "roca_c", "roca_a"][(i + ig) % 4]; var rt := _tr(p.x, p.y, e, e, .10); l[rn].append(rt); chocar(suelo(p.x, p.y, e * .35), e * .84)
+			var rn: String = ["roca_b", "roca_a", "roca_c", "roca_a"][(i + ig) % 4]; var rt := _asienta(rn, _tr(p.x, p.y, e, e, .10), .4); l[rn].append(rt); chocar(suelo(p.x, p.y, e * .35), e * .84)
 			var ap := _apoyo(rn)
 			for _k in azar.randi_range(2, 3) if bosque or pradera else azar.randi_range(5, 8):
 				var x: Array = ap[azar.randi() % ap.size()]; var up: Vector3 = (rt.basis.orthonormalized() * x[1]).lerp(Vector3.UP, .55).normalized(); var ce := azar.randf_range(.55, 1.15) * (.75 + e * .12)
@@ -829,11 +850,17 @@ func _jardines() -> void:
 		if not _libre(q.x, q.y, 1.0) or altura(q.x, q.y) > -2.0: continue
 		var k: String = ["pasto", "pasto", "pasto", "roca_a", "coral_rama", "roca_b", "coral_cerebro", "coral_tubos"][i % 8]; var cl := "%s|%d|%d" % [k, floori(q.x / 58.0), floori(q.y / 58.0)]
 		if not suelto.has(cl): suelto[cl] = []
-		suelto[cl].append(_tr(q.x, q.y, .35, .8) if k.begins_with("roca") else _tr(q.x, q.y, .6, 1.3))
+		suelto[cl].append(_asienta(k, _tr(q.x, q.y, .35, .8)) if k.begins_with("roca") else _tr(q.x, q.y, .6, 1.3))
 	for cl in suelto:
 		var k: String = cl.split("|")[0]; grupo(k, suelto[cl], sp if k == "pasto" else tonos[k][absi(int(cl.split("|")[1]) + int(cl.split("|")[2])) % 4] if tonos.has(k) else null, 40.0 if k == "pasto" else 74.0 if k.begins_with("roca") else 56.0)
 
 # ---------- Basura ----------
+func _despeja(p: Vector3) -> Vector3: # saca una pieza flotante de adentro de un peñasco
+	for _i in 4:
+		for q in choques_cerca(p):
+			var d := Vector2(p.x - q[0].x, p.z - q[0].z); var alto: float = p.y - q[0].y; var r: float = q[1] + 1.1
+			if absf(alto) < r and d.length() < sqrt(r * r - alto * alto): var f := (d.normalized() if d.length() > .01 else Vector2.RIGHT) * sqrt(r * r - alto * alto); p.x = q[0].x + f.x; p.z = q[0].z + f.y
+	return p
 func _choca_suelo(p: Vector3) -> bool:
 	for q in choques_cerca(p):
 		if p.distance_to(q[0]) < q[1] + .7: return true
@@ -868,8 +895,8 @@ func _mat_basura(n: String, base: ShaderMaterial) -> ShaderMaterial: # mismo bal
 func _basura() -> void:
 	var mats := {}; var fijo := {}
 	for k in Datos.BASURA:
-		mats[k] = variante(k, {"usa_vida": 0.0, "brillo": .16, "flota": .14 if Datos.BASURA[k].has("superficie") or Datos.BASURA[k].has("flota") else .06})
-		fijo[k] = variante(k, {"usa_vida": 0.0, "brillo": .16})
+		mats[k] = variante(k, {"usa_vida": 0.0, "brillo": .30, "flota": .14 if Datos.BASURA[k].has("superficie") or Datos.BASURA[k].has("flota") else .06})
+		fijo[k] = variante(k, {"usa_vida": 0.0, "brillo": .30})
 	var facil := []; var todo := []
 	for k in Datos.BASURA:
 		for _j in Datos.BASURA[k].frec: todo.append(k); if not Datos.BASURA[k].has("herramienta"): facil.append(k)
@@ -888,17 +915,17 @@ func _basura() -> void:
 			if nueva_isla: # las manchas no se desperdician en tierra
 				for k in manchas.size():
 					for _t in 60:
-						if altura(manchas[k].x, manchas[k].y) < -3.0 and manchas[k].length() < Datos.LIMITE - 10.0: break
+						if altura(manchas[k].x, manchas[k].y) < -3.0 and manchas[k].length() < Datos.BORDE - 10.0: break
 						manchas[k] = zo.c + Vector2.from_angle(azar.randf() * TAU) * azar.randf_range(.35, 1.05) * zo.r
 			for i in falta * (400 if nueva_isla else 60):
 				if falta <= 0: break
 				var q: Vector2 = manchas[i % manchas.size()] + Vector2(azar.randfn(0, 1), azar.randfn(0, 1)) * (4.6 if donde == "" else 3.6)
 				if donde == "playa": q = zo.c + Vector2.from_angle(azar.randf() * TAU) * (azar.randf_range(7.0, 12.5) if not nueva_isla else zo.r * azar.randf_range(.1, 1.05))
 				var ay := altura(q.x, q.y); var tipo: String = tipos[azar.randi() % tipos.size()]; var d: Dictionary = Datos.BASURA[tipo]; var p := suelo(q.x, q.y, .5)
-				if q.length() > Datos.LIMITE - 6.0: continue
+				if q.length() > Datos.BORDE - 6.0: continue
 				if donde == "sup":
 					if ay > -1.0 or q.length() < 6.5: continue
-					tipo = Datos.SUPERFICIE[azar.randi() % Datos.SUPERFICIE.size()]; p = Vector3(q.x, azar.randf_range(-.18, .04), q.y)
+					tipo = Datos.SUPERFICIE[azar.randi() % Datos.SUPERFICIE.size()]; p = _despeja(Vector3(q.x, azar.randf_range(-.18, .04), q.y))
 				elif donde == "playa":
 					if ay < .22 or (nueva_isla and ay > 1.5) or _choca_suelo(suelo(q.x, q.y, .6)) or Vector2(q.x - isla_muelle_pos.x, q.y - isla_muelle_pos.z).length() < 4.0 or Vector2(q.x - faro_muelle_pos.x, q.y - faro_muelle_pos.z).length() < 4.0: continue
 					tipo = Datos.PLAYA[azar.randi() % Datos.PLAYA.size()]; p.y = ay + .24
@@ -907,7 +934,7 @@ func _basura() -> void:
 					if d.has("flota"): p.y = minf(ay + azar.randf_range(1.2, 4.6), -1.5)
 					if _choca_suelo(p): continue
 				_agregar_basura(id, tipo, p, zo, fijo[tipo] if donde == "playa" else mats[tipo], donde); id += 1; falta -= 1
-		var mm := variante("monton", {"usa_vida": 0.0, "brillo": .05}); var hechos := 0
+		var mm := variante("monton", {"usa_vida": 0.0, "brillo": .20}); var hechos := 0
 		for i in 300:
 			if hechos >= zo.montones: break
 			var q: Vector2 = zo.c + Vector2.from_angle(azar.randf() * TAU) * sqrt(azar.randf()) * zo.r * .9; var p := suelo(q.x, q.y, -.1)
@@ -930,7 +957,7 @@ func _media_agua(zo: Dictionary, iz: int, mats: Dictionary) -> void: # filas de 
 		for i in 5:
 			if id >= tope: break
 			var q := a + Vector2.from_angle(rumbo + sin(i * .8 + f) * .5) * i * azar.randf_range(2.2, 3.6); var ay := altura(q.x, q.y)
-			if ay > -5.0 or q.length() > Datos.LIMITE - 8.0 or q.length() < 7.0: continue
+			if ay > -5.0 or q.length() > Datos.BORDE - 8.0 or q.length() < 7.0: continue
 			var tipo: String = MEDIA[azar.randi() % MEDIA.size()]
 			if tipo == "red" and zo.id in ["bahia", "isla"]: tipo = "bolsa"
 			var p := Vector3(q.x, lerpf(ay + 2.2, -1.8, clampf(alto + azar.randf_range(-.12, .12), 0.0, 1.0)), q.y)
@@ -1114,7 +1141,7 @@ func _rescates() -> void:
 		ani.scale = Vector3.ONE * escs[0]
 		ani.reparent(raiz, false)
 		var tr_m := pieza(d.trampa, Vector3.ZERO, i * 1.1, escs[1], variante(d.trampa, {"usa_vida": 0.0, "brillo": 0.28}))
-		tr_m.reparent(raiz, false)
+		tr_m.reparent(raiz, false); tr_m.set_meta("e", escs[1])
 		var sos := MeshInstance3D.new()
 		var es := SphereMesh.new(); es.radius = 1.85; es.height = 3.7; es.radial_segments = 18; es.rings = 12
 		var mat_sos := mat_agua(7, {"fase": 1.0, "fuerza": 0.88}); mat_sos.render_priority = 8
@@ -1137,14 +1164,57 @@ func _rescates() -> void:
 			"libre": false, "t_libre": 0.0, "en_superficie": en_sup, "f": i * 1.37,
 		})
 
-func liberar_rescate(r: Dictionary, ya := false) -> void:
-	r.libre = true
-	r.t_libre = 6.0 if ya else 0.001
-	r.trampa.visible = false
+# Dónde pasea un animal ya libre: el círculo más amplio que cabe cerca de su trampa sin tocar piso, roca ni columnas.
+func _cabe(p: Vector3, m: float, dentro: bool) -> bool:
+	if p.y < altura(p.x, p.z) + m + .3 or en_roca(p, m) or (dentro and dentro_de_cueva(p) < .5): return false
+	for h in choques_cerca(p): if p.distance_to(h[0]) < h[1] + m: return false
+	return true
+func _paseo(r: Dictionary) -> Dictionary:
+	var cj: AABB = caja_de(r.datos.criatura) if malla(r.datos.criatura)[0] else AABB(Vector3.ZERO, Vector3.ONE); var esc: float = r.animal.scale.x
+	var largo: float = maxf(cj.size.x, cj.size.z) * esc; var m := clampf(largo * .36, .6, 2.2); var c0: Vector3 = r.p0
+	if r.en_superficie: return {"c": c0, "R": 5.0, "m": m, "largo": largo}
+	var dentro := dentro_de_cueva(c0) > .5
+	for R in [6.0, 5.0, 4.0, 3.2, 2.5, 1.8, 1.2]:
+		for d in [0.0, 1.5, 3.0]:
+			for y in [.6, 1.6, 2.8]:
+				for k in (1 if d == 0.0 else 8):
+					var c: Vector3 = c0 + Vector3(cos(k * TAU / 8) * d, y, sin(k * TAU / 8) * d); var ok := c.y < -2.0
+					for i in 20: if ok and not _cabe(c + Vector3(cos(i * TAU / 20) * R, 0, sin(i * TAU / 20) * R), m, dentro): ok = false
+					if ok: return {"c": c, "R": R, "m": m, "largo": largo}
+	return {"c": c0 + Vector3(0, .6, 0), "R": .6, "m": m, "largo": largo}
+func liberar_rescate(r: Dictionary, ya := false, buzo := Vector3.INF) -> void:
+	if not r.has("paseo"): r.paseo = _paseo(r)
+	r.libre = true; r.t_libre = 60.0 if ya else 0.0; r.buzo = buzo; r.vel = Vector3.ZERO; r.ang = r.f; r.gp = r.p0; r.giro = r.animal.rotation.y
 	r.sos.visible = false
-	r.burbujas.emitting = false
-	r.burbujas.visible = false
-	if ya and r.id == "rescate_lucero": r.nodo.visible = false
+	r.burbujas.emitting = not ya; r.burbujas.visible = not ya
+	r.trampa.visible = not ya; _set_shader_en(r.animal, "brillo", .15); if r.animal is MeshInstance3D: r.animal.material_override.set_shader_parameter("brillo", .15)
+	if ya: r.gp = r.paseo.c + Vector3(cos(r.ang), 0, sin(r.ang)) * r.paseo.R
+# Libre: sacude la red, se acerca a dar las gracias y se queda a vivir cerca de donde estaba.
+func _nada_libre(r: Dictionary, dt: float, t: float) -> void:
+	r.t_libre += dt; var u: float = r.t_libre; var pa: Dictionary = r.paseo; var ani: Node3D = r.animal; var piso := altura(r.p0.x, r.p0.z)
+	if u < 9.0: # recién libre brilla un poco: se distingue aun en agua turbia
+		var b := .15 + .40 * smoothstep(.2, 1.2, u) * (1.0 - smoothstep(6.5, 8.9, u)); _set_shader_en(ani, "brillo", b); if ani is MeshInstance3D: ani.material_override.set_shader_parameter("brillo", b)
+	if r.trampa.visible: # la red se abre, cae al fondo y se deshace
+		var k := smoothstep(.1, 1.6, u); var e: float = r.trampa.get_meta("e"); var f := 1.0 - smoothstep(2.6, 3.6, u)
+		r.trampa.scale = Vector3(e * (1.0 + .55 * k), e * (1.0 - .72 * k), e * (1.0 + .55 * k)) * maxf(f, .01); r.trampa.position.y = -k * minf(r.p0.y - piso - .1, 3.0); r.trampa.visible = f > 0.0
+		if u > 1.2: r.burbujas.emitting = false
+	var sube := 0.0
+	if u < 1.3: # se despereza
+		var s := 1.0 - u / 1.3; ani.position = Vector3(0, .35 * smoothstep(0.0, 1.3, u), 0); ani.rotation = ani.rotation.lerp(Vector3(-.1, sin(u * 13.0) * .3 * s, sin(u * 17.0) * .3 * s), minf(1, dt * 8)); r.gp = r.nodo.position + ani.position; r.giro = ani.rotation.y; return
+	var saluda: bool = u < 5.0 and r.buzo.is_finite(); var meta: Vector3; var rap: float = clampf(pa.largo * .8, 1.1, 3.0)
+	if saluda:
+		var d: Vector3 = r.p0 - r.buzo; d.y = 0.0; d = d.normalized() if d.length() > .2 else Vector3.BACK; meta = r.buzo + d * (1.3 + pa.largo * .62) + Vector3(0, .35, 0)
+	else:
+		r.ang += dt * rap * .8 / maxf(pa.R, .8); meta = pa.c + Vector3(cos(r.ang + .5) * pa.R, sin(t * .7 + r.f) * .25, sin(r.ang + .5) * pa.R)
+	var v: Vector3 = meta - r.gp; r.vel = r.vel.lerp(v.limit_length(1.0) * rap, 1 - exp(-dt * 2.2)); r.gp += r.vel * dt
+	if r.en_superficie:
+		sube = maxf(0.0, sin(t * 1.5 + r.f)) * (1.25 if r.datos.criatura == "delfin" and not saluda else .12); r.gp.y = lerpf(r.gp.y, -.38 if saluda else -.06, minf(1, dt * 3))
+	else: r.gp = saca_de_roca(r.gp, pa.m * .8); r.gp.y = maxf(r.gp.y, altura(r.gp.x, r.gp.z) + pa.m * .7 + .25)
+	var mira: Vector3 = (r.buzo - r.gp) if saluda and r.vel.length() < .5 else r.vel
+	if Vector2(mira.x, mira.z).length() > .08: r.giro = lerp_angle(r.giro, atan2(mira.x, mira.z), minf(1, dt * 3.2))
+	var cab := clampf(-r.vel.y * .4, -.5, .5) - (cos(t * 1.5 + r.f) * .5 if sube > .2 else 0.0)
+	ani.position = r.gp + Vector3(0, sube, 0) - r.nodo.position; ani.rotation = Vector3(lerp_angle(ani.rotation.x, cab, minf(1, dt * 4)), r.giro, lerpf(ani.rotation.z, sin(t * 6.0) * .12 if saluda and r.vel.length() < .5 else -.08, minf(1, dt * 4)))
+func pos_animal(r: Dictionary) -> Vector3: return r.animal.global_position
 
 func restaurar_rescates(ids: Array) -> void:
 	for r in rescates:
@@ -1157,9 +1227,9 @@ func restaurar_rescates(ids: Array) -> void:
 			r.nodo.position = r.p0
 			r.animal.position = Vector3.ZERO
 			r.animal.rotation = Vector3.ZERO
-			r.trampa.visible = true
+			r.trampa.visible = true; r.trampa.scale = Vector3.ONE * r.trampa.get_meta("e"); r.trampa.position = Vector3.ZERO
 			r.sos.visible = true
-			r.burbujas.visible = true
+			r.burbujas.visible = true; r.burbujas.emitting = true
 			r.burbujas.emitting = true
 
 # ---------- Sonar y estadísticas por zona ----------
@@ -1172,8 +1242,16 @@ func activar_sonar(origen: Vector3) -> void:
 	sonar_nodo.visible = true
 
 # ---------- Actualización por cuadro ----------
+# Un destello sobre cada pieza cercana que falta por recoger; más grande en los montones, los autos y las camas.
+func _brillos(cam: Vector3) -> void:
+	var l := []
+	for q in basura_cerca(cam, 34.0): if q.va == 0: l.append([q.p.distance_squared_to(cam), q.p + Vector3(0, .32, 0), 1.0])
+	for q in montones: if q.vivo: var d: float = q.p.distance_squared_to(cam); if d < 2300.0: l.append([d * .5, q.p + Vector3(0, .75, 0), 1.9])
+	l.sort_custom(func(a, b): return a[0] < b[0]); var n := mini(l.size(), 60); destellos.multimesh.visible_instance_count = n
+	for i in n: destellos.multimesh.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * l[i][2]), l[i][1]))
 func actualizar(dt: float, cam: Vector3) -> void:
-	t += dt
+	t += dt; t_destellos -= dt
+	if t_destellos <= 0.0: t_destellos = .2; _brillos(cam)
 	barco.position.y = sin(t * .8) * .16; barco.rotation.z = sin(t * .7) * .035; barco.rotation.x = sin(t * .55) * .02
 	domo.position = cam; superficie.position = Vector3(cam.x, 0, cam.z)
 	var bajo_agua := cam.y < 0.2
@@ -1226,7 +1304,7 @@ func actualizar(dt: float, cam: Vector3) -> void:
 				var a: float = t * q.v + q.f
 				var p: Vector3 = q.c + Vector3(cos(a) * q.R, sin(t * 1.5 + q.f) * 0.85, sin(a) * q.R)
 				p.y = maxf(altura(p.x, p.z) + 1.6, minf(p.y, -2.0))
-				q.n.position = p; q.n.rotation.y = a * 0.5
+				q.n.position = saca_de_roca(p, 1.2); q.n.rotation.y = a * 0.5
 				var pul := sin(t * 2.4 + q.f)
 				q.n.scale = Vector3(1.0 + pul * 0.1, 1.0 - pul * 0.12, 1.0 + pul * 0.1) * q.esc
 			"pulpo":
@@ -1239,7 +1317,7 @@ func actualizar(dt: float, cam: Vector3) -> void:
 				var a: float = t * q.v + q.f
 				var x: float = q.c.x + sin(a) * q.R; var z: float = q.c.z + sin(a * 2.0) * q.R * 0.5
 				var y := maxf(altura(x, z) + 1.4, q.c.y) + sin(t * 1.8 + q.f) * 0.35
-				q.n.position = Vector3(x, minf(y, -1.0), z)
+				q.n.position = saca_de_roca(Vector3(x, minf(y, -1.0), z), 1.0)
 				q.n.rotation = Vector3(0.08, atan2(cos(a), cos(a * 2.0)), sin(t * 1.5 + q.f) * 0.08)
 			"cangrejo":
 				var ph: float = t * q.v + q.f
@@ -1276,15 +1354,9 @@ func actualizar(dt: float, cam: Vector3) -> void:
 			r.animal.position.y = sin(t * 3.2 + r.f) * 0.1
 			var p_sos := 0.5 + 0.5 * sin(t * 3.8 + r.f)
 			r.sos.scale = Vector3.ONE * (0.92 + p_sos * 0.36)
-			r.sos.material_override.set_shader_parameter("fuerza", 0.55 + p_sos * 0.4)
+			r.sos.material_override.set_shader_parameter("fuerza", (0.55 + p_sos * 0.4) * lerpf(.14, 1.0, smoothstep(6.0, 16.0, r.nodo.position.distance_to(cam)))) # de cerca, la señal deja ver al animal
 		else:
-			r.t_libre += dt
-			var rad := minf(7.5, r.t_libre * 2.4)
-			var ang: float = r.t_libre * 0.55 + r.f
-			var off := Vector3(cos(ang) * rad, minf(2.2, r.t_libre * 0.6) + sin(t * 1.5 + r.f) * 0.4, sin(ang) * rad)
-			if r.en_superficie: off.y = -0.2 + maxf(0.0, sin(t * 1.6 + r.f)) * 1.3
-			r.animal.position = off
-			r.animal.rotation = Vector3(-0.08, atan2(-sin(ang), cos(ang)), -0.1)
+			_nada_libre(r, dt, t)
 	# Zonas ocultas: el halo late y, al completar su historia, un cardumen gira alrededor
 	for id in ocultas:
 		var o: Dictionary = ocultas[id]

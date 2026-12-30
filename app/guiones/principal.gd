@@ -1,9 +1,9 @@
 extends Node3D
 var ARCHIVO := "user://partida.json"
 const MAPA_N := 224
-const MAPA_R := 262.0
+const MAPA_R := 276.0
 var est := {}
-var modo := "carga" # carga, titulo, juego, paso, puzzle, panel, charla
+var modo := "carga" # carga, titulo, juego, paso, puzzle, panel, charla, rescate
 var estado_mov := "agua" # agua, superficie, tierra, barco
 var auto := false # recorrido de prueba
 var mundo := Mundo.new()
@@ -199,7 +199,7 @@ func _montar_buzo(g: String) -> void:
 	if buzo != null: cuerpo.remove_child(buzo); buzo.queue_free()
 	buzo = mundo.personaje("buzo_" + gen); cuerpo.add_child(buzo); genero_buzo = gen
 	anim = buzo.find_children("*", "AnimationPlayer", true, false)[0]; anim.play("flotar")
-	for c in ["recoger", "golpe"]: if anim.has_animation(c): anim.get_animation(c).loop_mode = Animation.LOOP_NONE
+	for c in ["recoger", "golpe", "saltar", "aterrizar"]: if anim.has_animation(c): anim.get_animation(c).loop_mode = Animation.LOOP_NONE
 	mats_buzo.clear(); aletas_buzo = null
 	for m in buzo.find_children("aletas*", "MeshInstance3D", true, false): aletas_buzo = m
 	vivo = CuerpoVivo.new(); buzo.find_children("*", "Skeleton3D", true, false)[0].add_child(vivo)
@@ -229,7 +229,7 @@ func _cuerpo_vivo(dt: float) -> void:
 	if vivo == null: return
 	var vg := angle_difference(_giro_ant, giro) / maxf(dt, .001); _giro_ant = giro; var agua := estado_mov in ["agua", "superficie"]
 	vivo.arriba = (Basis(Vector3.RIGHT, buzo.rotation.x - inc)).inverse() * Vector3.UP
-	vivo.arco = lerpf(vivo.arco, clampf(vg * .16, -.55, .55) if agua else 0.0, minf(1, dt * 5))
+	vivo.arco = lerpf(vivo.arco, clampf(vg * (.16 if agua else .065), -.55 if agua else -.22, .55 if agua else .22) if (agua or vel.length() > .5) else 0.0, minf(1, dt * 5))
 	var m := Vector2(clampf(angle_difference(giro, cam_g) * .5, -.7, .7) if modo == "juego" and vel.length() < 2.0 else clampf(vg * .14, -.5, .5), 0.0)
 	vivo.mira = vivo.mira.lerp(m, minf(1, dt * 4)); if aletas_buzo != null: aletas_buzo.visible = agua or modo == "titulo"
 func _clip(nom: String, mezcla := .3, vel_a := 1.0) -> void:
@@ -274,7 +274,7 @@ func _restaurar() -> void:
 	for d in Datos.OCULTAS: mundo.iluminar_oculta(d.id, est.historias.has(d.id))
 	for q in mundo.cofres: _tapa_cofre(q, est.cofres.has(q.id))
 	mundo.enciende_altar(est.desafios.has("altar"))
-	mundo.restaurar_rescates(est.rescates); _mostrar_rescates_ocultos(); mundo.canto = _canto(); mundo.calcular_vida(true); mundo.poblar(_cumple); _gente_visible()
+	mundo.restaurar_rescates(est.rescates); _mostrar_rescates_ocultos(); _lucero_en_casa(); mundo.canto = _canto(); mundo.calcular_vida(true); mundo.poblar(_cumple); _gente_visible()
 	if est.pos.size() == 4: pos = Vector3(est.pos[0], est.pos[1], est.pos[2]); cam_g = est.pos[3]; giro = cam_g
 	_sincronizar_estado_mov(true); _pos_ant = pos
 func _canto() -> float: return .05 * est.monumentos.size() + (.25 if est.final else 0.0) # cada nota aclara todo el mar
@@ -301,6 +301,7 @@ func _soltar() -> void: segundos.clear(); dedos.clear(); hud.pres.clear(); pal_i
 func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch: _segundo_dedo(e)
 	if modo == "charla" and ((e is InputEventScreenTouch and e.pressed) or (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_E, KEY_SPACE, KEY_ENTER])): _sig_linea(); return
+	if modo == "rescate" and salvado.t > 2.2 and ((e is InputEventScreenTouch and e.pressed) or (e is InputEventKey and e.pressed and not e.echo)): _fin_rescate(); return
 	if modo != "juego" and modo != "puzzle": return
 	if modo == "puzzle" and e is InputEventScreenTouch and e.pressed and puzzle.toca_en(e.position): return
 	if e is InputEventScreenTouch:
@@ -389,6 +390,7 @@ func _process(d: float) -> void:
 		else: _usando(dt)
 		desafios.actualizar(dt); _recoger(dt); _descargar(); _descubrir(dt); _vigilancia(dt)
 	elif modo == "charla": vel = vel.lerp(Vector3.ZERO, minf(1, dt * 5)); _charlando(dt)
+	elif modo == "rescate": _rescatando(dt)
 	if modo == "paso" and entra: # el buzo nada hacia adentro del recuerdo
 		var o: Vector3 = lugar.p; pos = pos.lerp(o, 1 - exp(-dt * 3.2)); var v := o - pos; giro = lerp_angle(giro, atan2(v.x, v.z), minf(1, dt * 8)); cuerpo.scale = Vector3.ONE * clampf(pos.distance_to(o) / 2.4, .04, 1)
 	sombra.visible = modo != "titulo" and oscuro < .5
@@ -513,8 +515,8 @@ func _mov_superficie(dt: float, e: Vector3, vmax: float) -> void:
 	var f2 := Vector3(sin(cam_g), 0, cos(cam_g)); var der := Vector3(-cos(cam_g), 0, sin(cam_g))
 	var q := (f2 * e.z + der * e.x * .85).limit_length(1) * vmax * .92
 	vel = vel.lerp(q, 1 - exp(-dt * 4.2)); pos.x += vel.x * dt; pos.z += vel.z * dt
-	var ola := sin(tiempo * 2.1 + pos.x * .25 + pos.z * .2) * .07
-	pos.y = lerpf(pos.y, clampf(ola + .03, -.15, .25), minf(1, dt * 6.5))
+	var ola := sin(tiempo * 2.1 + pos.x * .25 + pos.z * .2) * .045
+	pos.y = lerpf(pos.y, clampf(ola + .02, -.10, .14), minf(1, dt * 6.5))
 	_choques_horizontales(); _limitar_mundo()
 	var su_raw := mundo.altura(pos.x, pos.z)
 	if su_raw > -.15:
@@ -524,23 +526,33 @@ func _mov_superficie(dt: float, e: Vector3, vmax: float) -> void:
 		estado_mov = "agua"; pos.y = -.56; vel.y = -vmax * .72
 		_chapoteo(pos)
 
+# En tierra se camina; con la palanca a fondo un momento, se trota. Las velocidades son las de los clips (blender/caminata.py): así los pies no patinan.
+const V_ANDAR := 1.8; const V_TROTE := 4.4
+var trote := 0.0; var t_andar := 0.0; var t_aterriza := 0.0
+func _paso_tierra(dt: float, e: Vector3, trota := true) -> float:
+	var f := Vector2(e.x * .85, e.z).length(); t_andar = t_andar + dt if f > .8 and trota else 0.0
+	trote = move_toward(trote, 1.0 if t_andar > .9 else 0.0, dt * (1.6 if t_andar > .9 else 3.0)); return lerpf(V_ANDAR * 1.15, V_TROTE, smoothstep(0.0, 1.0, trote))
 func _mov_tierra(dt: float, e: Vector3, vmax: float) -> void:
 	var f2 := Vector3(sin(cam_g), 0, cos(cam_g)); var der := Vector3(-cos(cam_g), 0, sin(cam_g))
-	var v_cam := clampf(vmax * .72, 4.8, 7.6)
+	var v_cam := _paso_tierra(dt, e)
 	var q := (f2 * e.z + der * e.x * .85).limit_length(1) * v_cam
 	vel = vel.lerp(q, 1 - exp(-dt * 9.5)); pos.x += vel.x * dt; pos.z += vel.z * dt
 	vel_y_tierra -= 18.0 * dt
 	if en_suelo and e.y > .3:
-		vel_y_tierra = 7.2; en_suelo = false; son.toca("paso")
+		vel_y_tierra = 7.2; en_suelo = false; t_aterriza = 0.0; son.toca("paso")
+		if anim != null and anim.current_animation == "saltar": anim.stop(true)
 	pos.y += vel_y_tierra * dt
 	_choques_horizontales(); _limitar_mundo()
 	var su_raw := mundo.altura(pos.x, pos.z); var su_y := su_raw + .05
 	if pos.y <= su_y:
+		if not en_suelo and vel_y_tierra < -2.6:
+			t_aterriza = clampf(-vel_y_tierra / 26.0, .14, .28); son.toca("paso")
+			if anim != null and anim.current_animation == "aterrizar": anim.stop(true)
 		pos.y = su_y; vel_y_tierra = 0.0; en_suelo = true
 	else: en_suelo = false
-	if en_suelo and Vector2(vel.x, vel.z).length() > 1.3:
+	if en_suelo and Vector2(vel.x, vel.z).length() > .6:
 		t_paso -= dt
-		if t_paso <= 0.0: t_paso = .38; son.toca("paso")
+		if t_paso <= 0.0: t_paso = lerpf(.44 * V_ANDAR / maxf(1.0, Vector2(vel.x, vel.z).length()), .30, trote); son.toca("paso")
 	else: t_paso = .12
 	if su_raw < -.55 and pos.y < .22:
 		estado_mov = "superficie"; pos.y = .02; vel_y_tierra = 0.0; en_suelo = false
@@ -549,7 +561,7 @@ func _mov_tierra(dt: float, e: Vector3, vmax: float) -> void:
 func _mov_barco(dt: float, e: Vector3, vmax: float) -> void:
 	if e.y < -.3: bajar_al_agua(); return
 	var f2 := Vector3(sin(cam_g), 0, cos(cam_g)); var der := Vector3(-cos(cam_g), 0, sin(cam_g))
-	var v_cam := clampf(vmax * .62, 4.2, 6.2)
+	var v_cam := _paso_tierra(dt, e, false)
 	var q := (f2 * e.z + der * e.x * .85).limit_length(1) * v_cam
 	vel = vel.lerp(q, 1 - exp(-dt * 10.0)); pos.x += vel.x * dt; pos.z += vel.z * dt
 	# Evitar atravesar la cabina trasera del barco (X[-0.94..0.94], Z[-2.55..-0.75])
@@ -560,18 +572,22 @@ func _mov_barco(dt: float, e: Vector3, vmax: float) -> void:
 		else: pos.x = 1.12 * (1.0 if pos.x >= 0.0 else -1.0)
 	vel_y_tierra -= 18.0 * dt
 	if en_suelo and e.y > .3:
-		vel_y_tierra = 7.0; en_suelo = false; son.toca("paso")
+		vel_y_tierra = 7.0; en_suelo = false; t_aterriza = 0.0; son.toca("paso")
+		if anim != null and anim.current_animation == "saltar": anim.stop(true)
 	pos.y += vel_y_tierra * dt
 	var cubierta := mundo.barco_cubierta_y()
 	if mundo.sobre_barco(pos):
 		if en_suelo and vel_y_tierra <= 0.0:
 			pos.y = cubierta; vel_y_tierra = 0.0
 		elif pos.y <= cubierta:
+			if not en_suelo and vel_y_tierra < -2.6:
+				t_aterriza = clampf(-vel_y_tierra / 26.0, .14, .28); son.toca("paso")
+				if anim != null and anim.current_animation == "aterrizar": anim.stop(true)
 			pos.y = cubierta; vel_y_tierra = 0.0; en_suelo = true
 		else: en_suelo = false
-		if en_suelo and Vector2(vel.x, vel.z).length() > 1.2:
+		if en_suelo and Vector2(vel.x, vel.z).length() > .6:
 			t_paso -= dt
-			if t_paso <= 0.0: t_paso = .38; son.toca("paso")
+			if t_paso <= 0.0: t_paso = lerpf(.44 * V_ANDAR / maxf(1.0, Vector2(vel.x, vel.z).length()), .30, trote); son.toca("paso")
 	else:
 		en_suelo = false
 		if pos.y <= .05:
@@ -582,6 +598,10 @@ func _mov_barco(dt: float, e: Vector3, vmax: float) -> void:
 			vel_y_tierra = 0.0
 			_chapoteo(pos)
 
+func _al_paso(nom: String, ritmo: float) -> void: # al cambiar entre caminar y trotar sigue la misma pierna
+	var antes := anim.current_animation; var u := anim.current_animation_position / anim.current_animation_length if antes in ["caminar", "correr"] else 0.0
+	_clip(nom, .28, clampf(ritmo, .45, 1.7))
+	if antes != nom and antes in ["caminar", "correr"]: anim.seek(u * anim.current_animation_length)
 func _tope(x: String) -> void:
 	if tiempo > t_pres: t_pres = tiempo + 6; hud.avisar(x, 3.2)
 
@@ -590,38 +610,46 @@ func _postura(dt: float) -> void:
 	if not uso.is_empty() or (modo == "charla" and estado_mov in ["agua", "superficie"]):
 		var ob: Vector3 = uso.p - pos if not uso.is_empty() else Vector3(sin(giro), 0, cos(giro))
 		if Vector2(ob.x, ob.z).length() > .3: giro = lerp_angle(giro, atan2(ob.x, ob.z), minf(1, dt * 8))
-		var pie := estado_mov in ["tierra", "barco"]
-		inc = lerpf(inc, clampf(ob.normalized().y, -.7, .7) * .6 if not pie else 0.0, minf(1, dt * 5)); buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0 if pie else .25, minf(1, dt * 6)); _roll = lerpf(_roll, 0.0, minf(1, dt * 6))
-		buzo.position = Vector3.ZERO if pie else Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, -.92, 0)
-		cuerpo.position = pos + (Vector3.ZERO if pie else Vector3(0, sin(tiempo * 1.5) * .06, 0)); cuerpo.rotation = Vector3(-inc, giro, 0)
+		var pie := estado_mov in ["tierra", "barco"]; var sup := estado_mov == "superficie"
+		inc = lerpf(inc, 0.0 if pie or sup else clampf(ob.normalized().y, -.7, .7) * .6, minf(1, dt * 5)); buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0 if pie else (.14 if sup else .25), minf(1, dt * 6)); _roll = lerpf(_roll, 0.0, minf(1, dt * 6))
+		buzo.position = Vector3.ZERO if pie else Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, -1.46 if sup else -.92, 0)
+		cuerpo.position = pos + (Vector3.ZERO if pie else Vector3(0, sin(tiempo * 1.5) * (.03 if sup else .06), 0)); cuerpo.rotation = Vector3(-inc, giro, 0)
 		if not uso.is_empty(): _clip(uso.anim, .15, 1.0)
-		else: _clip("flotar", .2, .8)
+		else: _clip("superficie" if sup else "flotar", .2, .8)
 		burbujas.position = cuerpo.global_transform * (buzo.transform * _boca_buzo()); return
 	# Movimientos del buzo moderno: se inclina hacia donde nada, rola en las curvas y patalea según la velocidad.
 	var en_pie := estado_mov in ["tierra", "barco"]
 	var v := (Vector2(vel.x, vel.z).length() if en_pie else vel.length()) if modo == "juego" else 0.0
 	var k := clampf(v / val("aletas"), 0.0, 1.0)
 	if en_pie:
-		if v > .35: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 10))
-		inc = lerpf(inc, 0.0, minf(1, dt * 10)); _roll = lerpf(_roll, 0.0, minf(1, dt * 10))
-		buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0, minf(1, dt * 10))
+		t_aterriza = maxf(0.0, t_aterriza - dt)
+		if v > .35: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * (10 if en_suelo else 6)))
+		inc = lerpf(inc, 0.0, minf(1, dt * 10))
+		var bank := clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.24, .24) * -clampf(v / V_TROTE, 0.0, 1.0) if v > .6 and en_suelo else 0.0
+		_roll = lerpf(_roll, bank, minf(1, dt * 8))
+		buzo.rotation.x = lerp_angle(buzo.rotation.x, 0.0 if en_suelo else clampf(-vel_y_tierra * .010, -.06, .08), minf(1, dt * 10))
 		buzo.position = buzo.position.lerp(Vector3.ZERO, minf(1, dt * 10)) # los pies del modelo están en su origen
-		cuerpo.position = pos; cuerpo.rotation = Vector3(0.0, giro, 0.0)
-		if vel_y_tierra < -2.2: _clip("caer", .25)
-		elif v > 3.1: _clip("correr", .22, clampf(v / 4.0, .8, 1.5))
-		elif v > .35: _clip("caminar", .22, clampf(v / 1.5, .6, 1.7))
-		else: _clip("quieto", .35)
+		cuerpo.position = pos; cuerpo.rotation = Vector3(0.0, giro, _roll)
+		if not en_suelo:
+			if vel_y_tierra > -1.0 and anim.has_animation("saltar"): _clip("saltar", .08, 1.0)
+			else: _clip("caer", .22, 1.0)
+		elif t_aterriza > 0.0 and anim.has_animation("aterrizar") and (v < 2.2 or t_aterriza > .14): _clip("aterrizar", .07, 1.35 if v >= 2.2 else 1.05)
+		elif v > (2.7 if anim.current_animation == "correr" else 3.0): _al_paso("correr", v / V_TROTE)
+		elif v > .25: _al_paso("caminar", v / V_ANDAR)
+		else: _clip("quieto", .32)
 	elif estado_mov == "superficie":
 		if v > .45: giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 7))
 		inc = lerpf(inc, 0.0, minf(1, dt * 6))
 		_roll = lerpf(_roll, clampf(angle_difference(giro, atan2(vel.x, vel.z)), -.38, .38) * -k if v > .45 else 0.0, minf(1, dt * 6))
-		var ac := smoothstep(.12, .7, k)
-		buzo.rotation.x = lerp_angle(buzo.rotation.x, lerpf(.08, .65, ac), minf(1, dt * 6))
-		buzo.position = buzo.position.lerp(Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, lerpf(-1.32, -1.04, ac), 0), minf(1, dt * 8))
-		cuerpo.position = pos + Vector3(0, sin(tiempo * 2.0) * .05, 0)
+		var ac := smoothstep(.15, .38, k); var nad_sup := ac > .5
+		buzo.rotation.x = lerp_angle(buzo.rotation.x, 1.25 if nad_sup else lerpf(.12, .26, ac * 2.0), minf(1, dt * 6.5))
+		var t_p := smoothstep(.2, 1.25, buzo.rotation.x)
+		var obj_pos := Basis(Vector3.RIGHT, buzo.rotation.x) * Vector3(0, lerpf(-1.46, -1.28, t_p), 0) + Vector3(0, lerpf(0.0, -.10, t_p), 0)
+		buzo.position = buzo.position.lerp(obj_pos, minf(1, dt * 9))
+		cuerpo.position = pos + Vector3(0, sin(tiempo * 1.9) * lerpf(.025, .012, t_p), 0)
 		cuerpo.rotation = Vector3(0.0, giro, _roll)
-		if ac > .45: _clip("crol", .45, .75 + k * .45)
-		else: _clip("superficie", .4, .9 + k * .4)
+		if nad_sup: _clip("crol", .4, .78 + k * .44)
+		else: _clip("superficie", .35, .9 + k * .35)
 	else:
 		if v > .45:
 			giro = lerp_angle(giro, atan2(vel.x, vel.z), minf(1, dt * 6.5)); inc = lerpf(inc, asin(clampf(vel.y / v, -1, 1)) * .82, minf(1, dt * 5.2))
@@ -658,6 +686,8 @@ func _camara(dt: float) -> void:
 		var a := tiempo * .04 + 2.5; camara.position = Vector3(sin(a) * 13, maxf(-11.5, mundo.altura(sin(a) * 13, cos(a) * 13) + 2.5), cos(a) * 13); camara.look_at(Vector3(0, -10.5, 0)); return
 	if modo == "paso":
 		var o: Vector3 = lugar.p + lugar.frente * 6.0 + Vector3(0, .9, 0); camara.position = camara.position.lerp(o, 1 - exp(-dt * 3.6)); camara.look_at(lugar.p); return
+	if modo == "rescate":
+		var an: Vector3 = mundo.pos_animal(salvado.r); cam_p = cam_p.lerp(salvado.cam, 1 - exp(-dt * 3.0)); salvado.mira = salvado.mira.lerp(an.lerp(pos, .28), 1 - exp(-dt * 4.0)); camara.position = cam_p; camara.look_at(salvado.mira); return
 	if modo == "charla":
 		var quien: String = lineas[i_linea][0] if i_linea < lineas.size() else ""; var obj := pos + Vector3(0, .9, 0); var fr := Vector3(sin(giro), 0, cos(giro))
 		if mundo.gente.has(quien) and mundo.gente[quien].n.visible and mundo.pos_gente(quien).distance_to(pos) < 14.0: obj = mundo.pos_gente(quien) + Vector3(0, 1.25, 0); fr = mundo.gente[quien].n.global_basis.z
@@ -762,7 +792,7 @@ func _recoger(dt: float) -> void:
 	for q in volando.duplicate():
 		q.va += dt * (1.7 if q.lento else 2.8); var k := minf(1.0, q.va); q.nodo.position = q.p.lerp(centro, k * k); q.nodo.scale = Vector3.ONE * q.esc * (1 - k * .75); q.nodo.rotate_y(dt * 9)
 		if k < 1.0: continue
-		volando.erase(q); q.vivo = false; q.nodo.visible = false; son.toca("recoge", randf_range(.92, 1.12)); mundo.limpiar(q); _cuenta_zona(q.zona); _verificar_retos(); guardar()
+		volando.erase(q); q.vivo = false; q.nodo.visible = false; son.toca("recoge", randf_range(.92, 1.12)); mundo.limpiar(q); _cuenta_zona(q.zona); _zona_lista(q.zona); _verificar_retos(); guardar()
 		if est.basura.size() == 1: hud.avisar("¡Bien! Donde limpias, el color vuelve", 3.5)
 		elif limpio() >= 1.0: son.toca("mejora"); hud.avisar("¡El mar está 100 % limpio! No queda ni una tapita.", 8)
 	var r := val("guante")
@@ -797,7 +827,7 @@ func _remover(m: Dictionary) -> void:
 		m.golpes += 3 if asp else 1; _polvo(m.p)
 		if m.golpes < 3: m.n.scale = Vector3.ONE * m.esc * (1.0 - .24 * m.golpes); return
 		m.vivo = false; m.n.visible = false; est.montones.append(m.id); est.monedas += m.valor; son.toca("mejora"); son.toca("moneda"); hud.avisar("Sacaste %s: +%d monedas" % [m.get("nombre", "un montón de basura"), m.valor], 2.6)
-		mundo.limpiar(m); _cuenta_zona(m.zona); _verificar_retos(); guardar())
+		mundo.limpiar(m); _cuenta_zona(m.zona); _zona_lista(m.zona); _verificar_retos(); guardar())
 func _romper(m: Dictionary) -> void:
 	if _falta(m.d.herramienta): son.toca("lleno"); hud.avisar(_donde(m.d.herramienta), 4); return
 	usar(m.d.herramienta, m.p, 1.3, func():
@@ -828,11 +858,45 @@ func _liberar_rescate(r: Dictionary) -> void:
 	if _falta(req): son.toca("lleno"); hud.avisar(_donde(req), 4.2); return
 	usar(req, _rescate_pos(r), 2.0, func(): _liberar_ya(r))
 func _liberar_ya(r: Dictionary) -> void:
-	son.toca("rescate"); mundo.liberar_rescate(r); _polvo(_rescate_pos(r)); var rd: Dictionary = r.datos
+	son.toca("rescate"); mundo.liberar_rescate(r, false, pos + Vector3(0, .9 if estado_mov in ["tierra", "barco"] else 0.0, 0)); _polvo(_rescate_pos(r)); var rd: Dictionary = r.datos
 	if not est.rescates.has(r.id): est.rescates.append(r.id); est.monedas += int(rd.premio)
 	if rd.criatura != "ballena" and not est.criaturas.has(rd.criatura): est.criaturas.append(rd.criatura)
 	if ruta_fija != null and ruta_fija.tipo == "rescate": ruta_fija = null
 	hud.avisar("¡Rescataste a %s! +%d monedas" % [rd.nombre, rd.premio], 4.6); _verificar_retos(); guardar()
+	_escena_rescate(r)
+
+# ---------- El momento del rescate: la cámara se aparta para ver al animal salir de la red y despedirse ----------
+var salvado := {}
+func _escena_rescate(r: Dictionary) -> void:
+	_soltar(); vel = Vector3.ZERO; accion = ""; ficha.visible = false; cam_p = camara.position; modo = "rescate"
+	salvado = {"r": r, "t": 0.0, "cam": _camara_rescate(r), "mira": pos + Vector3(sin(cam_g) * 4.0, .8, cos(cam_g) * 4.0)}
+func _camara_rescate(r: Dictionary) -> Vector3: # el lugar desde donde mejor se ven los dos, sin roca ni columnas de por medio
+	var a: Vector3 = r.p0; var m := a.lerp(pos, .36); var lado := Vector2(a.x - pos.x, a.z - pos.z).normalized(); var gr: float = r.paseo.largo; var mejor := camara.position; var pm := -1e9
+	for D in [2.5 + gr * .95, 2.1 + gr * .75, 1.8 + gr * .6]:
+		for k in 16:
+			var d := Vector2.from_angle(k * TAU / 16); for y in ([-.9, -.6] if r.en_superficie else [.5, 1.3, 2.4]):
+				var c := m + Vector3(d.x * D, y, d.y * D)
+				c.y = minf(c.y, -.6) # en la superficie se mira desde abajo del agua: ahí está el animal
+				if c.y < mundo.altura(c.x, c.z) + .7 or mundo.en_roca(c, .6): continue
+				var p: float = D * .5 + 2.0 * (1.0 - absf(d.dot(lado))) + (.4 if y < 2.0 else 0.0) - c.distance_to(camara.position) * .06
+				for o in [a, pos, a + Vector3(0, .8, 0)]: p -= 4.0 * _tapado(c, o)
+				if p > pm: pm = p; mejor = c
+	return mejor
+func _tapado(a: Vector3, b: Vector3) -> float: # 1 si algo macizo queda entre los dos puntos
+	var hs: Array = mundo.choques_cerca(a) + mundo.choques_cerca(b)
+	for i in range(0, 10):
+		var p := a.lerp(b, i / 10.0); if p.y < mundo.altura(p.x, p.z) + .1 or mundo.en_roca(p, .25): return 1.0
+		for h in hs: if p.distance_to(h[0]) < h[1] * .95: return 1.0
+	return 0.0
+func _rescatando(dt: float) -> void:
+	salvado.t += dt; vel = vel.lerp(Vector3.ZERO, minf(1, dt * 5)); var a: Vector3 = mundo.pos_animal(salvado.r) - pos
+	if Vector2(a.x, a.z).length() > .3: giro = lerp_angle(giro, atan2(a.x, a.z), minf(1, dt * 5))
+	if salvado.t > 3.0 and not salvado.has("fiesta"): salvado.fiesta = true; gesticula("celebrar", 1.8)
+	if salvado.t > 6.4: _fin_rescate()
+func _fin_rescate() -> void: # el jugador retoma el control mirando hacia el animal
+	if modo != "rescate": return
+	var a: Vector3 = mundo.pos_animal(salvado.r) - pos; if Vector2(a.x, a.z).length() > .3: cam_g = atan2(a.x, a.z); giro = cam_g; cam_i = clampf(atan2(a.y, Vector2(a.x, a.z).length()), -.35, .35)
+	modo = "juego"; cam_p = camara.position; salvado = {}; _soltar()
 
 func progreso_reto(r: Dictionary) -> int:
 	match r.tipo:
@@ -870,7 +934,8 @@ func _descubrir(dt: float) -> void:
 	if t_vuelven > 0.0: return
 	t_vuelven = 1.0; _avisar_vuelta(); _pisar_isla()
 	var z := mundo.zona_en(pos.x, pos.z)
-	if not z.is_empty() and z.id != zona_act and (not z.has("oculta") or est.zonas_ocultas.has(z.oculta)) and Vector2(pos.x, pos.z).distance_to(z.c) < z.r: zona_act = z.id; hud.rotular(z.nombre, "%d %% limpio" % _pct(z.id))
+	if not z.is_empty() and z.id != zona_act and (not z.has("oculta") or est.zonas_ocultas.has(z.oculta)) and Vector2(pos.x, pos.z).distance_to(z.c) < z.r: 
+		zona_act = z.id; var pc := _pct(z.id); var fa := _que_falta(_pendientes(z.id)) if pc >= 80 else ""; hud.rotular(z.nombre, "%d %% limpio%s" % [pc, "" if fa == "" else ": " + fa])
 func _pisar_isla() -> void: # la primera vez que pones un pie en cada isla queda en el mapa
 	if estado_mov != "tierra": return
 	for q in Datos.ISLAS:
@@ -881,6 +946,28 @@ func _abrir_cofre(q: Dictionary) -> void:
 	usar("", q.p, 1.2, func():
 		if est.cofres.has(q.id): return
 		est.cofres.append(q.id); est.monedas += int(q.d.premio); _tapa_cofre(q, true); son.toca("mejora"); son.toca("moneda"); gesticula("celebrar", 1.8); hud.avisar("%s  +%d monedas  (%d de %d cofres)" % [q.d.txt, q.d.premio, est.cofres.size(), Datos.COFRES.size()], 7); _verificar_retos(); guardar())
+# Lo que falta para el 100 %: basura suelta y también montones, autos hundidos y camas.
+func _pendientes(z := "") -> Array:
+	var f := func(q): return q.vivo and (z == "" or q.zona == z)
+	return mundo.basura.filter(func(q): return q.va == 0 and f.call(q)) + mundo.montones.filter(f)
+func _traba(q: Dictionary) -> String: # por qué todavía no se puede sacar; vacío si ya se puede
+	if q.get("cueva", "") != "" and not est.muros.has(q.cueva): return "tras una barrera"
+	if q.has("tipo") and _falta(Datos.BASURA[q.tipo].get("herramienta", "")): return "pide " + Datos.HERRAMIENTAS[Datos.BASURA[q.tipo].herramienta].nombre.to_lower()
+	return "más hondo que tu traje" if -q.p.y > val("traje") + 1.0 else ""
+func _el_mas_cercano(l: Array): # primero lo que ya se puede sacar
+	var m = null; var d := 1e18
+	for q in l:
+		var e: float = q.p.distance_squared_to(pos) + (1e9 if _traba(q) != "" else 0.0)
+		if e < d: d = e; m = q
+	return m
+func _nombre_de(q: Dictionary) -> String: var t := _traba(q); return q.nombre.substr(0, 1).to_lower() + q.nombre.substr(1) + (" (%s)" % t if t != "" else "")
+func _que_falta(l: Array) -> String:
+	if l.is_empty(): return ""
+	if l.size() > 3: var m: int = l.filter(func(q): return not q.has("tipo")).size(); return "faltan %d%s" % [l.size(), "" if m == 0 else ", %d de ellos grandes" % m if m > 1 else ", uno de ellos grande"]
+	return ("falta " if l.size() == 1 else "faltan ") + " y ".join(l.map(_nombre_de)) if l.size() < 3 else "faltan %s, %s y %s" % l.map(_nombre_de)
+func _zona_lista(z: String) -> void: # aviso al dejar una zona al 100 %
+	if not _pendientes(z).is_empty(): return
+	var d: Dictionary = Datos.de(Datos.ZONAS, z); son.toca("mejora"); hud.rotular(d.nombre, "¡100 % limpio!", 4.5)
 func _pct(z: String) -> int:
 	for q in mundo.progreso_zonas(): if q.id == z: return q.pct
 	return 0
@@ -920,7 +1007,7 @@ func _acciones() -> void:
 		for k in q.pts:
 			if not q.pts[k].hecho and q.pts[k].p.distance_to(pos) < 3.8: _acc(Datos.SABOTAJES[k].nombre, _sabotear.bind(q, k)); return
 	for m in mundo.montones:
-		if m.vivo and m.p.distance_to(pos) < 2.6 + m.esc: _acc("Aspirar montón" if est.herramientas.has("aspiradora") else "Remover montón", _remover.bind(m)); return
+		if m.vivo and m.p.distance_to(pos) < 2.6 + m.esc: _acc(("Aspirar " if est.herramientas.has("aspiradora") else "Remover ") + m.nombre.get_slice(" ", 1), _remover.bind(m)); return
 	for q in mundo.cofres:
 		if not est.cofres.has(q.id) and q.p.distance_to(pos) < 3.2: _acc("Abrir el cofre", _abrir_cofre.bind(q)); return
 	for m in mundo.mensajes:
@@ -930,8 +1017,14 @@ func _acciones() -> void:
 	elif pos.distance_to(mundo.arcade_pos) < 4.0: _acc("Echar una moneda", _maquinita)
 	elif estado_mov == "superficie" and Vector2(pos.x, pos.z).length() < 7.2: _acc("Subir al barco", subir_al_barco)
 func _saludo(k: String) -> String:
-	if k == "lia": return "Anoté %d especies de vuelta. Voy a necesitar otro cuaderno." % est.criaturas.size() if est.flota.size() >= 3 else "Tres reflectores, tres barcos. Espera a que la luz pase y entonces acércate."
-	return "Hoy saqué once redes. Mañana saco otras once." if not est.final else "¿La oyes? Tomás decía que cantaba para que nadie se perdiera."
+	if k == "lia":
+		if est.final: return "Tengo horas de grabación de Luna y Lucero cantando juntos. Este archipiélago volvió a tener voz."
+		if est.paso > idx("m_medusa"): return "La séptima nota sigue latiendo en el fondo de la fosa. Cuando bajes, estaré escuchando cada segundo en la radio."
+		if est.flota.size() >= 3: return "Ya anoté %d especies de vuelta y el agua se aclara cada tarde. Voy a necesitar otro cuaderno." % est.criaturas.size()
+		return "Tres barcos, tres reflectores. Espera a que el haz pase de largo y actúa rápido bajo el casco."
+	if est.final: return "¿La oyes? Tomás decía que Luna cantaba para que ningún marino se perdiera. Hoy me devolvió el camino a casa."
+	if est.paso > idx("fosa"): return "La caverna ya está abierta. Bajaría contigo si pudiera… saca a esa cría de ahí, Nilo."
+	return "Hoy saqué once redes viejas del banco. Me quedan treinta años de deuda con este mar, pero ya empecé a pagarla."
 func _leer(m: Dictionary) -> void:
 	est.mensajes.append(m.i); m.n.visible = false; est.monedas += 15; son.toca("descubre"); hud.avisar("%s  (%d de %d)" % [Datos.MENSAJES[m.i].txt, est.mensajes.size(), Datos.MENSAJES.size()], 9); _verificar_retos(); guardar()
 func _tomar_bitacora() -> void:
@@ -987,6 +1080,8 @@ func _revisar_ocultas() -> void:
 			st.paso = 3; est.historias.append(d.id); est.monedas += int(d.premio[1]); mundo.iluminar_oculta(d.id, true); son.toca("historia"); son.toca("mejora")
 			if ruta_fija != null and ruta_fija.tipo == "oculta": ruta_fija = null
 			hud.rotular(d.titulo, "Misión secundaria completada  +%d monedas" % d.premio[1], 5.0); _verificar_retos(); guardar(); charla(_lineas_de(d.pasos[2].dialogo)); return
+func _lucero_en_casa() -> void: # al final de la historia Lucero ya nada con su madre en la bahía
+	for r in mundo.rescates: if r.id == "rescate_lucero": r.nodo.visible = not est.final
 func _mostrar_rescates_ocultos() -> void: # el animal atrapado aparece cuando su misión llega a él
 	for r in mundo.rescates: if r.datos.has("oculta"): r.nodo.visible = r.libre or rescate_visible(r)
 func _leer_bitacora_capitan(d: Dictionary) -> void:
@@ -1055,7 +1150,7 @@ func _historia() -> void:
 	else: luego.call()
 func _capitulo(c: int) -> void: son.toca("mejora"); hud.rotular(Datos.CAPITULOS[c], "Capítulo %d" % (c + 1), 5.0)
 func _final() -> void:
-	est.final = true; est.monedas += 200; ruta_fija = null; mundo.canto = _canto(); mundo.calcular_vida(true); mundo.poblar(_cumple); guardar()
+	est.final = true; _lucero_en_casa(); est.monedas += 200; ruta_fija = null; mundo.canto = _canto(); mundo.calcular_vida(true); mundo.poblar(_cumple); guardar()
 	await _viajar_a(Vector3(4, -12.5, 12)); escena = 11.0; son.toca("sala"); hud.rotular("El mar canta otra vez", "Fin de la historia", 9.0) # Luna y Lucero dan la vuelta a la bahía
 	for i in 8: son.nota(i, .34 * i + .3)
 	await _espera(9.5); hud.avisar(Datos.EPILOGO, 11)
@@ -1190,17 +1285,24 @@ func _txt_paso(q: Dictionary) -> String:
 	return q.txt
 func _objetivo(dt: float) -> void:
 	t_meta -= dt
-	if ruta_fija != null and ruta_fija.p.distance_to(pos) < 6.5: hud.avisar("Llegaste a: %s" % ruta_fija.nombre, 2.4); ruta_fija = null
+	if ruta_fija != null and not ruta_fija.has("zona") and ruta_fija.p.distance_to(pos) < 6.5: hud.avisar("Llegaste a: %s" % ruta_fija.nombre, 2.4); ruta_fija = null
 	if t_meta < 0:
 		t_meta = .35; _historia()
 		if modo != "juego": return
 		_revisar_ocultas()
 		if modo != "juego": return
 		cerca_p = _cerca(); var q := paso()
-		if ruta_fija != null: meta_txt = "Rumbo a: %s" % ruta_fija.nombre; meta_p = ruta_fija.p
+		if ruta_fija != null and ruta_fija.has("zona"): # la guía salta sola de una pieza a la siguiente hasta terminar la zona
+			var l := _pendientes(ruta_fija.zona); var m = _el_mas_cercano(l)
+			if m == null: hud.avisar("%s quedó al 100 %%" % ruta_fija.nombre, 4); ruta_fija = null
+			else: ruta_fija.p = m.p; ruta_fija.txt = "%s: %s" % [ruta_fija.nombre, "falta" if l.size() == 1 else "faltan %d. Sigue" % l.size()] + " " + _nombre_de(m)
+		if ruta_fija != null and ruta_fija.has("zona"): meta_txt = ruta_fija.txt; meta_p = ruta_fija.p
+		elif ruta_fija != null: meta_txt = "Rumbo a: %s" % ruta_fija.nombre; meta_p = ruta_fija.p
 		elif est.carga >= val("bolsa") - 1 and q.get("t") in [null, "basura", "zona", "herramienta", "mejora", "descarga"]: meta_txt = "Bolsa llena: descárgala"; meta_p = _estacion_cercana()
 		elif not q.is_empty(): meta_txt = _txt_paso(q); meta_p = _donde_paso(q)
-		elif cerca_p != null: meta_txt = "Termina de limpiar el mar: %d %%" % int(limpio() * 100); meta_p = cerca_p
+		elif limpio() < 1.0:
+			var m = _el_mas_cercano(_pendientes()); meta_txt = "Termina de limpiar el mar: %d %%" % int(limpio() * 100); meta_p = null
+			if m != null: meta_txt += ". Cerca: " + _nombre_de(m); meta_p = m.p
 		else: meta_txt = "Mar limpio. ¡Gracias!"; meta_p = null
 	hud.marcas = []
 	if desafios.ocupado():
@@ -1221,7 +1323,7 @@ func _objetivo(dt: float) -> void:
 	if est.paso == idx("flota"):
 		for b in mundo.flota: if not b.fuera: for k in b.pts.values(): if not k.hecho and k.p.distance_to(pos) < 45.0 and k.p != meta_p: _marca(k.p, "X", Hud.CORAL, true)
 	if t_sonar > 0.0:
-		var pings := mundo.basura_cerca(pos, 48.0).filter(func(q): return q.va == 0 and q.p.distance_to(pos) > 4.0); pings.sort_custom(func(a, b): return a.p.distance_squared_to(pos) < b.p.distance_squared_to(pos))
+		var pings: Array = mundo.basura_cerca(pos, 48.0).filter(func(q): return q.va == 0 and q.p.distance_to(pos) > 4.0) + mundo.montones.filter(func(q): return q.vivo and q.p.distance_to(pos) > 4.0 and q.p.distance_to(pos) < 60.0); pings.sort_custom(func(a, b): return a.p.distance_squared_to(pos) < b.p.distance_squared_to(pos))
 		for i in mini(4, pings.size()): _marca(pings[i].p, "•", Hud.CIAN, true, false, true)
 	var vistos := 0; var alcance := 62.0 if t_sonar > 0.0 else 30.0
 	for q in mundo.criaturas:
@@ -1379,10 +1481,20 @@ func _precio(h: Container, nom: String, x: String, listo: bool, inhabil: bool, f
 	b.custom_minimum_size = Vector2(178, 66); b.disabled = listo or inhabil; b.name = nom
 	if listo: b.add_theme_color_override("font_disabled_color", Color.WHITE); b.add_theme_stylebox_override("disabled", _estilo(Color("#2a9d6f"), 16, 10))
 	b.pressed.connect(f); h.add_child(b)
+func _frase_tienda(t: String) -> String:
+	if t == "isla":
+		if est.final: return "«Julián desayunó hoy en el taller por primera vez en treinta años. Todo empezó con tu barco en la bahía.»"
+		if est.paso > idx("ines2"): return "«Le leí la bitácora de Tomás a Julián. A veces la verdad tarda años en salir a flote, pero siempre llega.»"
+		if est.paso > idx("flota"): return "«Si encuentras algo de La Esperanza allá abajo, tráemelo. Necesito cerrar esa noche de una vez.»"
+		return "«Lo que el mar trae roto, aquí sale arreglado. Todo lo hice pensando en devolverle el aire al arrecife.»"
+	if est.final: return "«Anoche apagué el reflector un minuto solo para ver el agua brillar con el canto de Luna. Ya puedo descansar.»"
+	if est.traje >= 3: return "«Ese traje aguanta el abismo entero. Yo no pude bajar por el último náufrago; confío en ti para traer a Lucero.»"
+	if est.muros.has("muro_cristales"): return "«Desde la torre se ve resplandecer la gruta como en los viejos tiempos. Qué falta le hacía esto a la costa.»"
+	return "«Equipo de rescate. Usado en mil tormentas, pero nunca me dejó abajo.»"
 func _ver_tienda(q: VBoxContainer) -> void:
 	if tienda == "": tienda = "isla"
 	var d: Dictionary = Datos.TIENDAS[tienda]; var cab := HBoxContainer.new(); cab.add_theme_constant_override("separation", 18); q.add_child(cab); cab.add_child(_foto(Datos.GENTE[d.quien].foto, 130, 100))
-	_dos(cab, "%s  •  Tienes %d monedas" % [d.nombre, est.monedas], "«Lo que el mar trae roto, aquí sale arreglado.»" if tienda == "isla" else "«Equipo de rescate. Usado, pero nunca falló.»")
+	_dos(cab, "%s  •  Tienes %d monedas" % [d.nombre, est.monedas], _frase_tienda(tienda))
 	for k in Datos.HERRAMIENTAS:
 		var h: Dictionary = Datos.HERRAMIENTAS[k]
 		if h.donde != tienda or (k == "cepillo" and not est.herramientas.has(k)): continue
@@ -1406,7 +1518,7 @@ func _ver_historia(q: VBoxContainer) -> void:
 	for i in Datos.CAPITULOS.size():
 		var c := _tarjeta(q, i < cap)
 		if i > cap: _dos(c, "Capítulo %d" % (i + 1), "Aún no lo sabes."); continue
-		var v := _dos(c, "Capítulo %d. %s" % [i + 1, Datos.CAPITULOS[i]], "Terminado" if i < cap else "")
+		var v := _dos(c, "Capítulo %d. %s" % [i + 1, Datos.CAPITULOS[i]], Datos.RESUMEN_CAP[i] if i < cap else "")
 		if i == cap:
 			v.get_child(1).queue_free()
 			for k in Datos.HISTORIA.size():
@@ -1547,10 +1659,11 @@ func _asegurar_cache_mapa() -> void:
 	for y in MAPA_N:
 		for x in MAPA_N:
 			var p := Vector2(1.0 - (x + .5) / MAPA_N * 2.0, 1.0 - (y + .5) / MAPA_N * 2.0) * MAPA_R
-			_mapa_h[y * MAPA_N + x] = mundo.altura(p.x, p.y) if p.length() <= 257.0 else -999.0
+			_mapa_h[y * MAPA_N + x] = mundo.altura(p.x, p.y) if p.length() <= Datos.LIMITE + 2.0 else -999.0
 
-func _fijar_ruta(p: Vector3, nombre: String, tipo: String) -> void:
+func _fijar_ruta(p: Vector3, nombre: String, tipo: String, zona := "") -> void:
 	ruta_fija = {"p": p, "nombre": nombre, "tipo": tipo}
+	if zona != "": ruta_fija.zona = zona; ruta_fija.txt = nombre
 	t_meta = 0.0
 	cerrar()
 	hud.avisar("Guía activada: %s" % nombre, 2.8)
@@ -1612,18 +1725,14 @@ func _ver_mapa(q: VBoxContainer) -> void:
 	for e in mundo.estaciones:
 		if (e.id.begins_with("boya") and not est.boyas.has(e.id)) or (e.id == "palmar" and not est.islas.has(e.id)) or (e.id in ["isla", "faro"] and not est.salio_mar and e.id == "faro"): continue
 		var b := _boton(e.nombre, Hud.MAR, Color("#0b5e6d"), Color.WHITE, 17); b.custom_minimum_size = Vector2(0, 42); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.disabled = aqui.is_empty() or aqui.id == e.id or (e.id == "faro" and est.paso <= idx("bruno1")); b.name = "viaje_" + e.id; b.pressed.connect(func(): _viajar_a(e.llegada)); g.add_child(b)
-	v.add_child(_label("Zonas", 19, Hud.MAR, true)); var zg := GridContainer.new(); zg.columns = 2; zg.add_theme_constant_override("h_separation", 8); zg.add_theme_constant_override("v_separation", 5); v.add_child(zg)
+	v.add_child(_label("Zonas: toca una y te guío a lo que falta", 19, Hud.MAR, true)); var zg := GridContainer.new(); zg.columns = 2; zg.add_theme_constant_override("h_separation", 8); zg.add_theme_constant_override("v_separation", 5); v.add_child(zg)
 	for z in mundo.progreso_zonas():
 		if z.id in secretas: continue
-		var b := _boton("%s  %d %%" % [z.nombre, z.pct], Color("#bfe9d3") if z.pct >= 100 else Color("#dcefeb"), Color.TRANSPARENT, Hud.TINTA, 16); b.alignment = HORIZONTAL_ALIGNMENT_LEFT; b.custom_minimum_size = Vector2(0, 38); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(func(): _fijar_ruta(mundo.suelo(z.c.x, z.c.y, 4.0) if z.pct >= 100 else _en_zona(z.id), z.nombre, "zona")); zg.add_child(b)
+		var b := _boton("%s  %d %%%s" % [z.nombre, z.pct, "" if z.pct >= 100 or z.pct < 60 else "  (%d)" % (z.total - z.limpio)], Color("#bfe9d3") if z.pct >= 100 else Color("#dcefeb"), Color.TRANSPARENT, Hud.TINTA, 16); b.alignment = HORIZONTAL_ALIGNMENT_LEFT; b.custom_minimum_size = Vector2(0, 38); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func(): _fijar_ruta(mundo.suelo(z.c.x, z.c.y, 4.0), z.nombre, "zona", "" if z.pct >= 100 else z.id)); b.name = "zona_" + z.id; zg.add_child(b)
 	var fila := HBoxContainer.new(); fila.add_theme_constant_override("separation", 8); v.add_child(fila)
 	if ruta_fija != null: var b_off := _boton("Quitar ruta", Hud.SOL, Color("#c98a00"), Hud.TINTA, 18); b_off.pressed.connect(func(): ruta_fija = null; abrir("Mapa")); fila.add_child(b_off)
 	var b := _boton("Empezar de cero", Color(Hud.TINTA, .08), Color.TRANSPARENT, Hud.TINTA, 18); b.name = "borrar"; fila.add_child(b)
 	b.pressed.connect(func():
 		if b.has_meta("ya"): est = nueva(); _escribir(); modo = "carga"; get_tree().reload_current_scene()
 		else: b.set_meta("ya", true); b.text = "Toca otra vez para borrar")
-func _en_zona(z: String) -> Vector3:
-	var d := 1e9; var m := pos
-	for q in mundo.basura: if q.vivo and q.zona == z and q.p.distance_squared_to(pos) < d: d = q.p.distance_squared_to(pos); m = q.p
-	return m

@@ -1,7 +1,8 @@
 class_name Datos
 # Todo lo que se ajusta para balancear el juego vive aquí: mapa, tiendas, especies e historia.
 const LADO := 576.0
-const LIMITE := 255.0
+const LIMITE := 270.0 # hasta dónde se puede nadar; los aros y todo lo demás quedan adentro
+const BORDE := 255.0 # hasta dónde se reparte la basura: no cambiar, mueve las piezas de las partidas guardadas
 const HOYA := Vector2(58, 60)
 const ISLA := Vector2(-38, -28)
 const FARO := Vector2(128, -88)
@@ -169,43 +170,43 @@ const SABOTAJES := {
 # tipo: barriles (empujar), corriente (deslizarse y juntar notas) o tubos (girar tuberías).
 const MONUMENTOS := [
 	{"id": "tortuga", "nombre": "Guardián Tortuga", "nota": "do", "p": Vector2(38, -36), "giro": -0.82, "modelo": "tortuga", "premio": 30, "tipo": "barriles",
-	"recuerdo": "Los primeros habitantes tallaron siete guardianes para darle las gracias al mar. Cada uno guarda una nota de la canción de Luna.",
+	"recuerdo": "Hace siglos, los primeros isleños tallaron siete guardianes en coral vivo. No pedían pesca abundante: prometían devolverle al mar lo que le tomaran. Cada piedra guarda una nota del canto de Luna.",
 	"vuelve": "Las tortugas volvieron a la bahía",
 	"salas": [
 		{"pista": "Los barriles se hunden. Empújalo hasta que caiga en su placa.", "f": ["#########", "#P......#", "#...B...#", "#..###..#", "#.......#", "#.......#", "##......#", "#.......#", "#.....x.#", "#########"]},
 		{"pista": "Solo puedes empujar, no jalar. Si te atoras, deshaz.", "f": ["#########", "#......P#", "#...#...#", "#..B....#", "#..#....#", "#..#..###", "#.#...###", "#.#.##..#", "#.#.....#", "#...Bx.x#", "#########"]}]},
 	{"id": "caballito", "nombre": "Guardián Caballito", "nota": "re", "p": Vector2(-140, -84), "giro": 0.9, "modelo": "caballito", "premio": 35, "tipo": "corriente",
-	"recuerdo": "Cada invierno, Luna cantaba frente a la isla y el agua se encendía de azul. La gente dejaba las redes en casa esa noche.",
+	"recuerdo": "Cada invierno, Luna cruzaba entre los bosques de algas cantando despacio. Su voz despertaba la luz azul del agua, y en las islas nadie soltaba redes hasta que ella seguía hacia el sur.",
 	"vuelve": "Los caballitos volvieron a sujetarse de las algas",
 	"salas": [
 		{"pista": "La corriente te arrastra hasta topar con algo. Junta todas las notas.", "f": ["#########", "#.#..*..#", "###.##.##", "#.......#", "#......*#", "#.......#", "#....#P.#", "#########"]},
 		{"pista": "Piensa dónde te vas a detener antes de moverte.", "f": ["##########", "#.#.....##", "##.......#", "#........#", "#*##...*.#", "#.###..#.#", "#*.......#", "#..##P...#", "##########"]}]},
 	{"id": "pulpo", "nombre": "Guardián Pulpo", "nota": "mi", "p": Vector2(119, 12), "giro": -1.75, "modelo": "pulpo", "premio": 45, "tipo": "tubos",
-	"recuerdo": "Un año construyeron una fábrica río arriba. Dijeron que el mar era muy grande para notarlo.",
+	"recuerdo": "Cuando levantaron la fábrica río arriba, los más viejos protestaron. Les respondieron que el océano era infinito y que todo se disolvía. Primero se apagaron los cristales; luego callaron los peces.",
 	"vuelve": "La gruta volvió a brillar",
 	"salas": [
 		{"pista": "Gira las tuberías para que el agua limpia cruce de lado a lado.", "an": 5, "al": 4, "e": 2, "s": 1, "ini": "e7a673b6a3a35955ca56", "sol": "7753737356ac53553aa9"},
 		{"pista": "El agua entra por la izquierda y sale por la derecha.", "an": 6, "al": 5, "e": 1, "s": 2, "ini": "a55acc36c6a6a96c9335663bb6ccd3", "sol": "555533c336ac5333c33ac697733973"}]},
 	{"id": "delfin", "nombre": "Guardián Delfín", "nota": "fa", "p": Vector2(46, -152), "giro": 2.6, "modelo": "delfin", "premio": 55, "tipo": "barriles",
-	"recuerdo": "Llegaron barcos con redes de kilómetros. Los delfines gritaban por la noche y nadie en tierra supo qué era ese ruido.",
+	"recuerdo": "Después vinieron barcos sin luces con redes de kilómetros. Los delfines silbaban toda la noche buscando a los suyos, pero en tierra cerraron las ventanas para no oírlos.",
 	"vuelve": "Una manada de delfines juega alrededor de tu barco",
 	"salas": [
 		{"pista": "Las boyas flotan. Llévalas hasta su campana, arriba.", "f": ["#########", "#.....o.#", "#....##.#", "#.....o.#", "#..#P..##", "#.####.##", "##...b.##", "#......##", "#..##...#", "#..b....#", "#########"]},
 		{"pista": "Lo pesado baja, lo ligero sube.", "f": ["#########", "#.....o.#", "#.#.....#", "#.#.B...#", "#.#.###.#", "#.#..#..#", "#...###.#", "#.....b.#", "#.##..###", "#..P.x..#", "#########"]}]},
 	{"id": "cangrejo", "nombre": "Guardián Cangrejo", "nota": "sol", "p": Vector2(-112, 126), "giro": -2.2, "modelo": "cangrejo", "premio": 65, "tipo": "corriente",
-	"recuerdo": "La noche en que se hundió La Esperanza, Luna guió a ocho marineros hasta la playa. El noveno volvió por la bitácora.",
+	"recuerdo": "La noche en que se partió La Esperanza, Luna empujó la balsa de ocho marineros hasta la orilla. El noveno se lanzó de vuelta al casco hundido para salvar la verdad escrita en su cuaderno.",
 	"vuelve": "Las langostas hicieron su casa en el naufragio",
 	"salas": [
 		{"pista": "Tres notas. Usa las paredes a tu favor.", "f": ["###########", "#.##.#....#", "#.........#", "##........#", "#.*.#*...##", "#.###.##..#", "#.##..##.P#", "#...*###..#", "###########"]},
 		{"pista": "La bodega del barco, inundada. Cuatro notas.", "f": ["############", "####.##...##", "#.P..#...#.#", "#.....#..#.#", "###.#...#..#", "#.....#....#", "#........*.#", "##*....*..##", "#..*##.#...#", "############"]}]},
 	{"id": "medusa", "nombre": "Guardián Medusa", "nota": "la", "p": Vector2(64, 66), "giro": -2.4, "modelo": "medusa", "premio": 75, "tipo": "espejos",
-	"recuerdo": "Luna tuvo una cría. La llamaron Lucero. Una red a la deriva los separó en la fosa, y desde entonces no cantó más.",
+	"recuerdo": "Aquel mismo invierno nació Lucero, la cría de Luna. Una red a la deriva los separó sobre la fosa y cerró la caverna tras él. Desde esa noche, la madre no volvió a cantar… pero nunca dejó de esperar.",
 	"vuelve": "La Hoya Azul se llenó de luces",
 	"salas": [
 		{"pista": "Empuja los espejos: la luz tiene que tocar los dos cristales.", "f": ["#########", ">......##", "#..*.*..#", "#..#\\.\\.#", "##......#", "#.......#", "#..P...##", "#########"]},
 		{"pista": "El rayo dobla en cada espejo. Mira de qué lado está inclinado.", "f": ["#########", "#...#...#", "#..*.#..#", "#..*.\\..#", "##\\..#..#", "#....#..#", "#...P...#", "#######^#"]}]},
 	{"id": "ballena", "nombre": "Guardiana Ballena", "nota": "si", "p": Vector2(154, 167), "giro": -2.5, "modelo": "ballena", "premio": 150, "tipo": "barriles",
-	"recuerdo": "La última nota no estaba en la piedra. La tenía Lucero.",
+	"recuerdo": "La séptima nota nunca estuvo dormida en la piedra: era la respuesta de un hijo llamando a su madre a través del abismo.",
 	"vuelve": "Luna volvió",
 	"salas": [
 		{"pista": "Dos barriles y una boya.", "f": ["#########", "#.b....o#", "#.......#", "#.......#", "#.B.P...#", "#.#...###", "#.#.....#", "#...#...#", "#.......#", "#.B..x.x#", "#########"]},
@@ -225,96 +226,127 @@ const GENTE := {
 	"abuela": {"nombre": "Grabación de la abuela", "foto": "", "color": "#7a5a3a"},
 }
 const CAPITULOS := ["El mar en silencio", "Los encerrados", "El farero", "La flota de Barrales", "Lo que esconde el naufragio", "La canción de Luna"]
+const RESUMEN_CAP := [
+	"Con la grabadora de tu abuela llegaste a Isla Coralina. Inés te confió el cepillo de su hijo Tomás y, al despertar al Guardián Tortuga, volvió a sonar la primera nota.",
+	"Con el cuchillo de Inés liberaste a Sombra, abriste la cueva donde una familia de manatíes llevaba años encerrada y despertaste la segunda nota entre las algas.",
+	"Bruno, el farero que salvó a ocho náufragos la noche de La Esperanza, te confió su traje. Juntos devolvieron la luz a la Gruta de los Cristales y despertaron la tercera nota.",
+	"Con la bióloga Lía detuviste a la flota nocturna de Julián Barrales, rescataste a Chispa y devolviste la cuarta nota al Banco Pesquero.",
+	"En el casco de La Esperanza hallaste la bitácora de Tomás: no lo mató el mar, sino una red fantasma. Inés decidió leerle la verdad a Julián tras treinta años de silencio.",
+	"Julián eligió enmendar sus errores, Bruno reforzó tu traje hasta el abismo y en la Fosa del Silencio liberaste a Lucero. Al completarse las siete notas, Luna regresó cantando a la bahía.",
+]
 const PROLOGO := [
-	["abuela", "Cuando era niña, en Isla Coralina el mar cantaba. Una ballena llamada Luna venía cada invierno y el agua se encendía de azul."],
-	["abuela", "Si algún día vas, lleva esta grabadora. Quiero volver a oírla."],
-	["nilo", "Abuela, ya llegué. Traje la grabadora y el traje de buzo."],
-	["nilo", "Pero aquí abajo no se oye nada. Y no se ve nada. Todo está lleno de basura."],
-	["nilo", "Si Luna se fue por esto, entonces por aquí empiezo."],
+	["abuela", "Cuando era niña, en Isla Coralina el mar cantaba. Cada invierno llegaba una ballena llamada Luna y el agua entera se encendía de azul."],
+	["abuela", "Grabé su canto en esta cinta hasta que un año ya no regresó. Si algún día vas a esas aguas, lleva la grabadora… quiero saber si todavía se acuerda de nosotros."],
+	["nilo", "Abuela, ya llegué a la bahía. Traje la grabadora, el barco y el equipo de buceo."],
+	["nilo", "Pero aquí abajo no hay canto ni luz azul. Solo silencio, agua turbia y montañas de basura."],
+	["nilo", "Si el mar se apagó porque lo dejamos ahogarse, entonces voy a limpiarlo pieza por pieza hasta que vuelva a sonar."],
 ]
 # Cada paso es objetivo, requisito y premio a la vez. Se cumplen por estado, así que nunca se atoran:
 # lo que ya hiciste antes cuenta. dialogo: se oye al cumplirlo. da: lo que recibes.
 const HISTORIA := [
 	{"id": "primeras", "cap": 0, "t": "basura", "n": 6, "txt": "Recoge 6 piezas de basura en la bahía"},
 	{"id": "descarga", "cap": 0, "t": "descarga", "n": 1, "txt": "Descarga la basura en tu barco", "dialogo": [
-		["nilo", "Seis piezas y el agua ya se ve distinta. En la isla hay humo de una chimenea. ¿Vivirá alguien?"]]},
+		["nilo", "Solo seis piezas y ya entra un poco más de sol al arrecife. No estaba muerto: estaba tapado."],
+		["nilo", "En la isla cercana sale humo de una chimenea y se ven redes colgadas. Iré a preguntar por Luna."]]},
 	{"id": "ines1", "cap": 0, "t": "habla", "quien": "ines", "txt": "Nada a Isla Coralina y habla con Inés", "da": {"herramienta": "cepillo"}, "dialogo": [
-		["ines", "¡Un buzo! Pensé que ya nadie venía. Soy Inés. Arreglo lo que el mar me trae, que últimamente es pura basura."],
-		["nilo", "Vengo buscando a Luna, la ballena que cantaba."],
-		["ines", "Uy, criatura. Luna no canta desde hace treinta años. Pero su canción está guardada: siete guardianes de piedra, una nota en cada uno."],
-		["ines", "Están tan sucios que ni se les ve la cara. Ten, mi cepillo de coral. Fue de mi hijo Tomás."],
-		["ines", "Pasa por el taller cuando tengas monedas. Todo lo que te haga falta para limpiar, yo lo fabrico."]]},
-	{"id": "coco", "cap": 0, "t": "rescate", "que": "rescate_tortuga", "txt": "Hay una tortuga atrapada cerca del barco. ¡Libérala!"},
+		["ines", "¡Un buzo! Hacía años que nadie echaba el ancla aquí. Soy Inés; reparo lo que la marea devuelve, aunque últimamente solo trae plásticos y hierro roto."],
+		["nilo", "Vengo por una promesa a mi abuela. Busco a Luna, la ballena que iluminaba esta bahía."],
+		["ines", "Luna... nadie oye su canto desde hace treinta años, desde la tormenta que nos partió la isla en dos. Muchos creen que se fue para siempre."],
+		["ines", "Pero los viejos tallaron siete guardianes bajo el agua; cada uno guarda una nota de su melodía. Hoy la mugre ni deja verles el rostro."],
+		["ines", "Toma este cepillo de coral. Era de mi hijo menor, Tomás; él limpiaba el arrecife después de cada temporal. Si traes monedas de lo que recicles, te fabrico mejores herramientas."]]},
+	{"id": "coco", "cap": 0, "t": "rescate", "que": "rescate_tortuga", "txt": "Hay una tortuga atrapada cerca del barco. ¡Libérala!", "dialogo": [
+		["nilo", "Ya estás libre, pequeña. Esos anillos casi no te dejaban subir a respirar."],
+		["nilo", "No solo estamos juntando basura… aquí abajo hay vidas esperando a que alguien corte lo que dejamos caer."]]},
 	{"id": "z_jardin", "cap": 0, "t": "zona", "que": "jardin", "n": 12, "txt": "Limpia el Jardín de Coral", "dialogo": [
-		["nilo", "Debajo de tanta bolsa había una cara de piedra. Creo que me está mirando."]]},
+		["nilo", "Al apartar las bolsas apareció una escultura tallada en coral vivo. Es una tortuga de piedra, y en su caparazón hay surcos como si resonara con el agua."]]},
 	{"id": "m_tortuga", "cap": 0, "t": "monumento", "que": "tortuga", "txt": "Limpia al Guardián Tortuga en el Jardín de Coral", "dialogo": [
-		["nilo", "Abuela, ¿oíste eso? Fue una sola nota. Pero sonó."]]},
-	{"id": "cuchillo", "cap": 1, "t": "herramienta", "que": "cuchillo", "txt": "Consigue el cuchillo en el taller de Inés"},
+		["nilo", "Abuela, ¿oíste eso? Al caer la costra, la piedra vibró entera… fue una sola nota, grave y tibia, y las tortugas volvieron al jardín."],
+		["abuela", "«En la cinta se oye bajito, Nilo… pero el mar nunca olvida su música. Solo necesita espacio para volver a respirar.»"]]},
+	{"id": "cuchillo", "cap": 1, "t": "herramienta", "que": "cuchillo", "txt": "Consigue el cuchillo en el taller de Inés", "dialogo": [
+		["ines", "Lo forjé con una pala de hélice vieja. Tomás siempre decía que una red perdida sigue pescando años después de que el barco se olvida de ella."],
+		["ines", "Cuídate en la Pradera del Este y el Bosque de Algas: las corrientes arrastran allá todo lo que tiran mar adentro."]]},
 	{"id": "z_pradera", "cap": 1, "t": "zona", "que": "pradera", "n": 12, "txt": "Limpia la Pradera del Este", "dialogo": [
-		["nilo", "Hay algo grande enredado ahí. Todavía se mueve."]]},
+		["nilo", "Entre el pasto marino hay una sombra enorme debatiéndose contra una red fantasma. Todavía tiene fuerzas."]]},
 	{"id": "sombra", "cap": 1, "t": "rescate", "que": "rescate_mantarraya", "txt": "Corta la red que atrapa a la mantarraya de la pradera", "dialogo": [
-		["nilo", "Se fue nadando hacia el este y miró para atrás. ¿Quiere que la siga?"]]},
+		["nilo", "Voló como si el agua fuera cielo… y antes de alejarse dio media vuelta hacia el Bosque de Algas. Creo que quiere mostrarme algo."]]},
 	{"id": "manaties", "cap": 1, "t": "muro", "que": "muro_manaties", "txt": "Rompe la barrera de basura del Bosque de Algas", "dialogo": [
-		["nilo", "Estaban ahí dentro. Toda una familia. Se escondieron de la basura y la basura les cerró la puerta."],
-		["nilo", "¿Cuántos más habrá encerrados?"]]},
-	{"id": "m_caballito", "cap": 1, "t": "monumento", "que": "caballito", "txt": "Limpia al Guardián Caballito en el Bosque de Algas"},
+		["nilo", "Estaban aquí dentro… toda una familia de manatíes. Se refugiaron de las redes y la basura terminó sellándoles la salida."],
+		["nilo", "Miran la luz como si llevaran años sin verla. ¿Cuántos rincones más estarán encerrados bajo este silencio?"]]},
+	{"id": "m_caballito", "cap": 1, "t": "monumento", "que": "caballito", "txt": "Limpia al Guardián Caballito en el Bosque de Algas", "dialogo": [
+		["nilo", "Dos notas ya. Cuando suenan juntas se contestan una a la otra, como si la bahía entera estuviera afinando."],
+		["abuela", "«Recuerdo que el farero encendía su lámpara cuando Luna pasaba. Decía que no guiaba a los barcos, sino a las ballenas.»"]]},
 	{"id": "bruno1", "cap": 2, "t": "habla", "quien": "bruno", "txt": "Una luz se enciende al suroeste. Ve a la Isla del Faro", "da": {"mejora": ["traje", 1]}, "dialogo": [
-		["bruno", "Alto ahí. ¿Eres de la flota?"],
-		["nilo", "Soy quien está limpiando la bahía."],
-		["bruno", "Ah. Entonces eres la razón por la que anoche vi peces desde el faro. Bruno, farero. O lo que queda de uno."],
-		["bruno", "Fui buzo de rescate. Ten mi traje viejo: aguanta 45 metros. Lo demás te lo vendo barato, que el faro no se pinta solo."],
-		["bruno", "Al norte hay una gruta que brillaba de noche. Se apagó cuando la taparon con basura."]]},
+		["bruno", "Alto ahí. Si vienes de esos pesqueros nocturnos, da media vuelta ahora mismo."],
+		["nilo", "No vengo a pescar. Estoy limpiando el arrecife y despertando a los guardianes de piedra."],
+		["bruno", "...Así que eres tú. Anoche vi brillar un cardumen bajo el acantilado por primera vez en veinte años. Soy Bruno, el farero."],
+		["bruno", "Antes fui buzo de rescate. La noche en que se hundió La Esperanza saqué a ocho hombres del agua, pero no llegué a tiempo por el noveno. Desde entonces me quedé mirando desde arriba."],
+		["bruno", "Toma mi traje de inmersión: aguanta hasta 45 metros. Al norte hay una gruta de cristales que alumbraba toda la costa hasta que la taparon de basura. Ojalá tú llegues donde yo no pude."]]},
 	{"id": "z_faro", "cap": 2, "t": "zona", "que": "faro", "n": 12, "txt": "Limpia las aguas del faro", "dialogo": [
-		["bruno", "Hoy la luz llegó hasta el fondo. Hacía años que no veía mi propia ancla."]]},
-	{"id": "linterna", "cap": 2, "t": "herramienta", "que": "linterna", "txt": "Consigue la linterna con Bruno, en el faro"},
-	{"id": "gruta", "cap": 2, "t": "muro", "que": "muro_cristales", "txt": "Abre la Gruta de los Cristales"},
-	{"id": "ocho", "cap": 2, "t": "rescate", "que": "rescate_pulpo", "txt": "Hay alguien atrapado dentro de la gruta"},
+		["bruno", "Esta mañana el haz del faro tocó la arena del fondo. Hacía décadas que no veía mi propia ancla, ni a las focas descansar en las rocas."]]},
+	{"id": "linterna", "cap": 2, "t": "herramienta", "que": "linterna", "txt": "Consigue la linterna con Bruno, en el faro", "dialogo": [
+		["bruno", "La sellé yo mismo para inmersiones nocturnas. En la gruta no te fies solo de las paredes: sigue el reflejo de los cristales y recuerda siempre por dónde entraste."]]},
+	{"id": "gruta", "cap": 2, "t": "muro", "que": "muro_cristales", "txt": "Abre la Gruta de los Cristales", "dialogo": [
+		["nilo", "La barrera cedió… y en cuanto entró agua limpia, los cristales del techo comenzaron a encenderse uno por uno."]]},
+	{"id": "ocho", "cap": 2, "t": "rescate", "que": "rescate_pulpo", "txt": "Hay alguien atrapado dentro de la gruta", "dialogo": [
+		["nilo", "Listo, Ocho. Me miró directo a los ojos y cambió al mismo azul de los cristales antes de desaparecer entre las columnas."]]},
 	{"id": "m_pulpo", "cap": 2, "t": "monumento", "que": "pulpo", "txt": "Limpia al Guardián Pulpo al fondo de la gruta", "dialogo": [
-		["bruno", "¡Aquí el faro! Desde arriba se ve la gruta encendida. Y se ve otra cosa: tres barcos sin luces, al sur."],
-		["bruno", "Hay alguien esperándote en tu barco. Dice que es bióloga."]]},
+		["bruno", "¡Aquí el faro! Desde la linterna se ve la gruta resplandecer bajo el mar… pero también veo algo malo: tres barcos con las luces apagadas echando redes al sur."],
+		["bruno", "Y no estás solo: hay una muchacha con equipo de grabación esperándote en tu barco. Dice que es bióloga marina."]]},
 	{"id": "lia1", "cap": 3, "t": "habla", "quien": "lia", "txt": "Sube a tu barco y habla con Lía", "dialogo": [
-		["lia", "Hola, soy Lía. Llevo dos años siguiendo a esos tres barcos. Pescan de noche, con redes prohibidas."],
-		["lia", "El jefe se llama Julián Barrales. Lo he denunciado siete veces. Para cuando llega la patrulla, ya se fueron."],
-		["nilo", "¿Y si esta vez no pueden irse?"],
-		["lia", "Me caes bien. Corta sus redes, abre sus jaulas y traba sus hélices. Yo llamo a la patrulla. Y que no te toque el reflector."]]},
+		["lia", "Hola, soy Lía. Llevo dos años cartografiando el sonido de este archipiélago… y siguiendo a esos tres barcos piratas."],
+		["lia", "Pescan de noche con redes de arrastre prohibidas. Su capitán es Julián Barrales: lo denuncié siete veces, pero siempre corta motores y huye antes de que llegue la patrulla."],
+		["nilo", "Si no pueden arrancar ni recoger sus redes, esta vez no escaparán."],
+		["lia", "Justo lo que pensaba. Corta sus redes, abre sus jaulas y traba las hélices bajo el agua; yo mantengo a la patrulla en la radio. Solo evita sus reflectores."]]},
 	{"id": "flota", "cap": 3, "t": "flota", "n": 3, "txt": "Sabotea los tres barcos del Banco Pesquero", "dialogo": [
-		["barrales", "¡¿Quién anda ahí abajo?! ¡Esas redes valen más que todo tu barco!"],
-		["nilo", "Hay un delfín enredado en una. ¿Cuánto vale él?"],
-		["barrales", "El mar no perdona a nadie, buzo. A mí me quitó a mi hermano. Yo solo le cobro."],
-		["lia", "¡La patrulla viene en camino! Se van remolcados. ¡Lo lograste!"]]},
-	{"id": "chispa", "cap": 3, "t": "rescate", "que": "rescate_delfin", "txt": "Libera al delfín que dejó la flota"},
-	{"id": "m_delfin", "cap": 3, "t": "monumento", "que": "delfin", "txt": "Limpia al Guardián Delfín en el Banco Pesquero"},
+		["barrales", "¡¿Quién anda ahí abajo?! ¡Esas redes me costaron años de deuda! ¡Sal a dar la cara!"],
+		["nilo", "Dejaste a un delfín ahogándose en una de tus redes. ¿También le vas a pasar la factura a él?"],
+		["barrales", "No me hables del mar como si fuera inocente. El mar se tragó a mi hermano menor hace treinta años… y yo le cobro cada noche desde entonces."],
+		["lia", "¡Se acabó, Barrales! La patrulla ya rodea el banco. Sus barcos van remolcados… ¡lo lograste, Nilo!"]]},
+	{"id": "chispa", "cap": 3, "t": "rescate", "que": "rescate_delfin", "txt": "Libera al delfín que dejó la flota", "dialogo": [
+		["lia", "¡Estoy grabando sus silbidos con el hidrófono! No solo te está agradeciendo: está repitiendo una frecuencia que viene desde el sur profundo."]]},
+	{"id": "m_delfin", "cap": 3, "t": "monumento", "que": "delfin", "txt": "Limpia al Guardián Delfín en el Banco Pesquero", "dialogo": [
+		["lia", "Cuatro notas limpias en el espectrograma… Nilo, esto no es una canción cualquiera. Es un llamado de ida y vuelta: una madre preguntando dónde está su cría."]]},
 	{"id": "pinzas", "cap": 4, "t": "herramienta", "que": "pinzas", "txt": "Consigue las pinzas en el taller de Inés", "dialogo": [
-		["ines", "¿Barrales? ¿Julián Barrales? Es mi hijo mayor. Hace treinta años que no me habla."],
-		["ines", "La noche del naufragio perdí a Tomás en el mar y a Julián en tierra. Busca en La Esperanza. Su bitácora debe seguir ahí."]]},
-	{"id": "pecio", "cap": 4, "t": "zona", "que": "naufragio", "n": 14, "txt": "Limpia el naufragio para poder entrar"},
+		["ines", "¿Dijiste Julián Barrales?… Es mi hijo mayor. No me dirige la palabra desde la noche en que enterramos un ataúd vacío."],
+		["ines", "Tomás y Julián crecieron aprendiendo a hacer nudos juntos. Cuando La Esperanza se hundió, Julián juró que el mar nos había traicionado y se marchó lleno de rabia."],
+		["ines", "Lleva estas pinzas al naufragio. Si la bitácora de Tomás sigue bajo ese casco, quizá por fin sepamos qué ocurrió realmente aquella noche."]]},
+	{"id": "pecio", "cap": 4, "t": "zona", "que": "naufragio", "n": 14, "txt": "Limpia el naufragio para poder entrar", "dialogo": [
+		["nilo", "Ya despejé la popa de La Esperanza… y no fue una roca lo que la detuvo. Hay una red de cable viejo enrollada alrededor de toda la hélice."]]},
 	{"id": "bitacora", "cap": 4, "t": "objeto", "que": "bitacora", "txt": "Encuentra la bitácora de La Esperanza", "dialogo": [
-		["nilo", "«Se rompió el casco. Una ballena nos empuja hacia la playa. Ya bajaron los ocho.»"],
-		["nilo", "«Vuelvo por la bitácora para que mi madre y Julián sepan que no fue culpa del mar. Fue una red a la deriva en la hélice. Tomás.»"]]},
+		["nilo", "La funda de cuero la protegió del agua… es la letra de Tomás: «Tormenta cerrada. El timón no responde: una red a la deriva trabó la hélice y partió el casco.»"],
+		["nilo", "«Algo enorme empujó nuestra balsa hacia la playa entre las olas. Era Luna. Los ocho compañeros ya tocaron arena.»"],
+		["nilo", "«Vuelvo por este cuaderno para que mamá y Julián sepan que el mar no me mató… nos salvó. Fue la basura que tiramos al agua. —Tomás»"]]},
 	{"id": "ines2", "cap": 4, "t": "habla", "quien": "ines", "txt": "Llévale la bitácora a Inés", "dialogo": [
-		["ines", "...Una red. No fue el mar. Fue una red tirada."],
-		["ines", "Julián lleva treinta años castigando al mar por algo que hicimos nosotros. Se la voy a leer yo misma."],
-		["ines", "Gracias, Nilo. Tomás te habría enseñado a silbar bajo el agua."]]},
-	{"id": "m_cangrejo", "cap": 4, "t": "monumento", "que": "cangrejo", "txt": "Limpia al Guardián Cangrejo junto al naufragio"},
+		["ines", "...Luna los empujó a la orilla. Y lo que detuvo a mi hijo fue una red abandonada."],
+		["ines", "Treinta años cargando odio contra el agua… Julián se volvió exactamente aquello que le arrebató a su hermano. No voy a esperar un día más: iré al puerto y se la leeré yo misma."],
+		["ines", "Gracias, Nilo. A Tomás le habría brillado la cara al verte devolverle la vida a esta bahía."]]},
+	{"id": "m_cangrejo", "cap": 4, "t": "monumento", "que": "cangrejo", "txt": "Limpia al Guardián Cangrejo junto al naufragio", "dialogo": [
+		["nilo", "Cinco notas. Por primera vez el naufragio no parece una tumba: las langostas y los corales lo están convirtiendo en casa."],
+		["abuela", "«Aquella noche de tormenta todos vimos el lomo azul de Luna entre la espuma… y al amanecer, solo quedó el silencio.»"]]},
 	{"id": "barrales1", "cap": 5, "t": "habla", "quien": "barrales", "txt": "Alguien te espera en el muelle del faro", "da": {"mejora": ["traje", 2]}, "dialogo": [
-		["barrales", "No vengo a pelear. Mi madre me leyó la bitácora."],
-		["barrales", "Treinta años tirando redes, y a mi hermano lo mató una red. Yo hice esto. Todo esto."],
-		["nilo", "Entonces ayúdame a deshacerlo."],
-		["barrales", "Hay una cría de ballena en la fosa. La oigo en el radio desde hace meses y me daba vergüenza decirlo. Ten, este traje llega a 62 metros."],
-		["barrales", "Para la caverna necesitas más. Bruno sabe reforzarlo. Yo voy a sacar redes, no a echarlas."]]},
+		["barrales", "Tranquilo, no vengo a discutir. Mi madre me leyó cada página de la bitácora de Tomás… y me entregó lo que me tocaba oír hace treinta años."],
+		["barrales", "Treinta años sembrando redes por despecho, y fue una red lo que mató a mi hermano mientras Luna salvaba a su tripulación. Destruí lo único que él amaba."],
+		["nilo", "El pasado no se borra, Julián, pero todavía estamos a tiempo de salvar lo que queda ahí abajo."],
+		["barrales", "Hay algo que nunca confesé por vergüenza: desde hace meses capto un canto quebrado en mi radio, desde el fondo de la Fosa del Silencio. Es una cría de ballena encerrada tras mis propias redes."],
+		["barrales", "Toma mi traje de profundidad: aguanta 62 metros. Bruno sabe reforzarlo hasta el abismo. Desde hoy yo saco redes del mar… nunca más vuelvo a echarlas."]]},
 	{"id": "z_hoya", "cap": 5, "t": "zona", "que": "hoya", "n": 14, "txt": "Limpia la Hoya Azul", "dialogo": [
-		["lia", "Estoy grabando desde el barco. Allá abajo se está encendiendo algo."]]},
-	{"id": "m_medusa", "cap": 5, "t": "monumento", "que": "medusa", "txt": "Limpia al Guardián Medusa en la Hoya Azul"},
-	{"id": "traje3", "cap": 5, "t": "mejora", "que": "traje", "n": 3, "txt": "Refuerza el traje con Bruno para bajar a 85 m"},
-	{"id": "fosa", "cap": 5, "t": "muro", "que": "muro_luna", "txt": "Abre la Caverna de Luna, en la Fosa del Silencio"},
+		["lia", "¡Nilo, mira las paredes de la hoya! Al quitar el lodo, toda la columna de agua empezó a encenderse de bioluminiscencia."]]},
+	{"id": "m_medusa", "cap": 5, "t": "monumento", "que": "medusa", "txt": "Limpia al Guardián Medusa en la Hoya Azul", "dialogo": [
+		["lia", "Seis notas completas… ¡espera! Algo acaba de responder desde los 80 metros, en la Fosa del Silencio. Es una voz joven, cortita, intentando completar la séptima nota."]]},
+	{"id": "traje3", "cap": 5, "t": "mejora", "que": "traje", "n": 3, "txt": "Refuerza el traje con Bruno para bajar a 85 m", "dialogo": [
+		["bruno", "Doble sello de titanio y válvulas revisadas una por una. Aguanta 85 metros sin pestañear."],
+		["bruno", "Hace treinta años no pude sacar al último náufrago de las profundidades. Hoy te toca a ti traer de vuelta a esa cría, Nilo. Mantendré la luz del faro fija hacia la fosa."]]},
+	{"id": "fosa", "cap": 5, "t": "muro", "que": "muro_luna", "txt": "Abre la Caverna de Luna, en la Fosa del Silencio", "dialogo": [
+		["nilo", "La compuerta de basura cedió… el agua entera vibra en el pecho. Ahí adentro alguien está cantando bajito en la oscuridad."]]},
 	{"id": "lucero", "cap": 5, "t": "rescate", "que": "rescate_lucero", "txt": "Libera a Lucero", "dialogo": [
-		["nilo", "Tranquilo, Lucero. Ya casi. Tu mamá te está buscando."]]},
+		["nilo", "Tranquilo, Lucero… ya corto el último cable. Respira hondo. Tu mamá nunca se fue: lleva años esperándote afuera."]]},
 	{"id": "m_ballena", "cap": 5, "t": "monumento", "que": "ballena", "txt": "Limpia a la última guardiana", "dialogo": [
-		["nilo", "Siete notas. Lucero las está cantando todas."],
-		["lia", "¡Nilo, sube! ¡Todos los hidrófonos se volvieron locos! ¡Algo enorme entra a la bahía!"],
-		["ines", "Es ella. Es Luna. Julián, ven, mira."],
-		["barrales", "...Había olvidado cómo sonaba."],
-		["nilo", "Abuela, ya la tengo grabada. Escucha."],
+		["nilo", "Las siete notas… Lucero está subiendo hacia la superficie cantándolas todas seguidas."],
+		["lia", "¡Nilo, sube ahora mismo! ¡Todos los hidrófonos se saturaron! Una sombra gigante acaba de cruzar la entrada de la bahía… ¡y el mar brilla de azul!"],
+		["bruno", "Treinta años esperando desde esta torre… ahí está. ¡Volvió a casa!"],
+		["ines", "Es Luna, Julián… ven, mira cómo abraza a su cría. Tomás lo sabía."],
+		["barrales", "...Había olvidado que el mar podía sonar así. Perdón, hermano."],
+		["nilo", "Abuela, puse a grabar desde la primera nota. Escucha."],
 		["abuela", "El mar canta otra vez."]]},
 ]
 # ---------- Misiones secundarias: las tres zonas ocultas ----------
@@ -328,41 +360,41 @@ const OCULTAS := [
 	"rescate": "rescate_guardian", "premio": [60, 150],
 	"pista": "Bruno dice que, detrás de la barrera de la gruta, los cristales guiaban a las tortugas.",
 	"pasos": [
-		{"t": "Cap. 1. El resplandor oculto", "meta": "Limpia los 6 residuos que apagan la Cueva de Cristal", "dialogo": [["nilo", "Detrás de la barrera la gruta sigue y sigue. Estos cristales guiaban a las tortugas cuando migraban."], ["nilo", "Y alguien los tapó con bidones y bolsas. Por eso ya no brillan."]]},
-		{"t": "Cap. 2. Aguas despejadas", "meta": "Libera a la Tortuga Guardiana con el cuchillo", "dialogo": [["nilo", "¡Los cristales volvieron a ponerse azules! Y algo golpea al fondo del túnel... una tortuga enorme, enredada."]]},
-		{"t": "Cap. 3. El retorno del Guardián", "meta": "", "dialogo": [["nilo", "La Tortuga Guardiana dio una vuelta a los cristales y salió a mar abierto. La ruta de las tortugas está abierta otra vez."], ["bruno", "¡Aquí el faro! La gruta brilla tanto que parece de día. Así la veía yo de niño."]]}]},
+		{"t": "Cap. 1. El resplandor oculto", "meta": "Limpia los 6 residuos que apagan la Cueva de Cristal", "dialogo": [["nilo", "Detrás de la barrera la gruta se abre en una galería entera de cuarzo azul. Bruno contaba que este resplandor guiaba a las tortugas viejas cada migración."], ["nilo", "Los bidones y las bolsas ahogaron la corriente que alimentaba estos cristales. Si los saco, volverán a encenderse."]]},
+		{"t": "Cap. 2. Aguas despejadas", "meta": "Libera a la Tortuga Guardiana con el cuchillo", "dialogo": [["nilo", "¡Los cristales volvieron a pulsar como estrellas bajo el agua! Y allá al fondo oigo golpes contra la piedra… una tortuga enorme quedó atrapada esperando que la ruta reabriera."]]},
+		{"t": "Cap. 3. El retorno del Guardián", "meta": "", "dialogo": [["nilo", "La Tortuga Guardiana rodea los cristales y sale despacio hacia mar abierto. Otra ruta antigua vuelve a despertar."], ["bruno", "¡Aquí el faro! La cueva brilla tanto que se refleja en la superficie. Así la recordaba cuando Tomás y yo buceábamos de muchachos."]]}]},
 	{"id": "pecio_sur", "nombre": "Pecio «Estrella del Sur»", "titulo": "La Última Bitácora", "cap": 4, "zona": "pecio_sur",
 	"modelo": "pecio", "p": Vector2(-85, -175), "giro": 1.85, "int": Vector3(.27, 2.26, -3.25), "choques": [[.4, 2.0, 1.8, 1.9], [.5, 2.0, 4.4, 1.7]], "brillo": .12, "usa_vida": .15,
 	"basura": [["boya_rota", Vector3(-4.5, 0, 1.8)], ["llanta", Vector3(-4.8, 0, -3.2)], ["tubo_pvc", Vector3(5.0, 0, 1.5)], ["red", Vector3(4.8, 0, -3.8)], ["silla_playa", Vector3(.8, 0, 8.2)], ["ancla_oxidada", Vector3(-1.5, 0, -8.5)]],
 	"rescate": "rescate_pecio", "premio": [70, 160], "bitacora": true,
 	"pista": "Lía vio en sus cartas un pesquero hundido al este del Banco Pesquero, lejos de todo.",
 	"pasos": [
-		{"t": "Cap. 1. Un casco olvidado", "meta": "Lee la bitácora en el timón y saca los 6 restos pesados del pecio", "dialogo": [["nilo", "Un pesquero hundido. En la popa todavía se lee «Estrella del Sur». Sus redes rotas siguen atrapando peces."]]},
-		{"t": "Cap. 2. La promesa del capitán", "meta": "Libera a la mantarraya del pecio con el cuchillo", "dialogo": [["nilo", "Ya no queda basura en el casco. Pero junto a la popa hay una mantarraya peleando con las redes."]]},
-		{"t": "Cap. 3. Redención en el arrecife", "meta": "", "dialogo": [["nilo", "Sin redes, la Estrella del Sur ya es un arrecife: hay peces entrando y saliendo por las ventanas."], ["barrales", "Mi primer barco... Lo perdí en esa tormenta y me fui sin cortar nada. Gracias por hacerlo tú."]]}],
-	"leer": [["nilo", "«Tormenta del 14 de octubre. El timón cedió y las redes se soltaron sobre el arrecife.»"], ["nilo", "«Si alguien encuentra la Estrella del Sur, que corte nuestras redes antes de que el mar pague por nuestra tormenta. —Capitán J. Barrales»"], ["nilo", "¿J. Barrales? ¿Julián?"]]},
+		{"t": "Cap. 1. Un casco olvidado", "meta": "Lee la bitácora en el timón y saca los 6 restos pesados del pecio", "dialogo": [["nilo", "Un pesquero partido sobre la arena. En la popa todavía se lee «Estrella del Sur», y sus viejas redes siguen cazando solas en la penumbra."]]},
+		{"t": "Cap. 2. La promesa del capitán", "meta": "Libera a la mantarraya del pecio con el cuchillo", "dialogo": [["nilo", "El casco está despejado, pero junto a la popa una mantarraya lucha contra las últimas cuerdas de arrastre."]]},
+		{"t": "Cap. 3. Redención en el arrecife", "meta": "", "dialogo": [["nilo", "Sin sus redes, la Estrella del Sur dejó de ser una trampa: los peces ya entran por las escotillas como si fuera un arrecife nuevo."], ["barrales", "Fue mi primer barco, antes de que la rabia me cegara. Prometí volver a cortar esas redes y nunca tuve el valor. Gracias por cumplir la promesa que yo rompí."]]}],
+	"leer": [["nilo", "«Tormenta del 14 de octubre. El timón cedió frente a los bajos y las redes se soltaron sobre el coral.»"], ["nilo", "«Si alguien encuentra la Estrella del Sur antes que yo, que corte nuestras redes para que el mar no pague por nuestra imprudencia. —Capitán J. Barrales»"], ["nilo", "¿Capitán J. Barrales?… Antes de perder a Tomás, Julián todavía cuidaba estas aguas."]]},
 	{"id": "santuario", "nombre": "Santuario de la Marea", "titulo": "La Promesa de la Marea", "cap": 1, "zona": "santuario",
 	"modelo": "ruinas_arco", "p": Vector2(5, 178), "giro": -3.113, "int": Vector3(0, 2.55, 0), "choques": [[-3.1, 3.0, -3.8, .8], [3.1, 3.0, -3.8, .8], [4.6, 3.0, -1.0, .8]], "brillo": .22,
 	"basura": [["barril_oxido", Vector3(0, 0, 7.6)], ["bateria", Vector3(-3.6, 0, 6.8)], ["ancla_oxidada", Vector3(3.6, 0, 6.8)], ["celular_roto", Vector3(-7.6, 0, 1.8)], ["botella_vidrio", Vector3(7.6, 0, 1.8)], ["mascarilla", Vector3(0, 0, -7.8)]],
 	"premio": [80, 180], "eco": true,
 	"pista": "Inés cuenta que al norte, mar adentro, la isla le hizo una promesa al mar sobre piedras talladas.",
 	"pasos": [
-		{"t": "Cap. 1. Piedras de otra era", "meta": "Limpia los 6 residuos que cubren el Santuario", "dialogo": [["nilo", "Columnas de piedra de coral, como los guardianes. Aquí la isla le prometía algo al mar."], ["nilo", "La basura tapó el altar de la perla. Hay que despejarlo."]]},
-		{"t": "Cap. 2. Despertar el eco", "meta": "Usa el sonar frente al altar del Santuario", "dialogo": [["nilo", "El altar está limpio, pero la perla sigue apagada. Las inscripciones dibujan ondas: responde a un pulso de sonido."]]},
-		{"t": "Cap. 3. El canto del abismo", "meta": "", "dialogo": [["nilo", "La perla se encendió de turquesa. Y a lo lejos, algo contestó con un canto grave."], ["nilo", "Abuela, ¿lo oíste? Esa era la promesa: si cuidamos el mar, el mar vuelve a cantar."]]}]},
+		{"t": "Cap. 1. Piedras de otra era", "meta": "Limpia los 6 residuos que cubren el Santuario", "dialogo": [["nilo", "Columnas talladas en la misma piedra de los siete guardianes… aquí nació la promesa entre la isla y las ballenas."], ["nilo", "Los barriles y anclas cubrieron por completo el altar de la perla. Hay que devolverle el aliento."]]},
+		{"t": "Cap. 2. Despertar el eco", "meta": "Usa el sonar frente al altar del Santuario", "dialogo": [["nilo", "El altar brilla limpio, pero la perla sigue dormida. Los grabados muestran anillos de sonido: espera un pulso que la despierte."]]},
+		{"t": "Cap. 3. El canto del abismo", "meta": "", "dialogo": [["nilo", "La perla se encendió de turquesa y el pulso viajó leguas mar adentro… y desde muy lejos, algo grave y antiguo respondió."], ["nilo", "Abuela, esa era la promesa tallada en la piedra: cuando escuchamos al mar, el mar vuelve a hablarnos."]]}]},
 ]
 
-const EPILOGO := "Luna y Lucero nadan en la bahía. El mar sigue siendo tuyo para terminar de limpiarlo."
+const EPILOGO := "Luna y Lucero nadan juntos en la bahía bajo la luz del faro. El archipiélago vuelve a respirar, y el mar sigue siendo tuyo para cuidarlo hasta el último rincón."
 
 const MENSAJES := [
-	{"p": Vector2(12, 34), "txt": "«Si encuentras esta botella, recíclala. Es la número 400 que tiro. Perdón. —Un turista»"},
-	{"p": Vector2(-60, 40), "txt": "«Querido mar: hoy Tomás me enseñó a flotar. Dice que solo hay que confiar. —Julián, 9 años»"},
-	{"p": Vector2(-160, -96), "txt": "«Los manatíes vienen cuando toco la armónica. No se lo digan a nadie. —Bruno»"},
-	{"p": Vector2(146, -64), "txt": "«Día 212 en el faro. Conté 212 bolsas. Mañana cuento estrellas. —Bruno»"},
-	{"p": Vector2(74, -182), "txt": "«Lista de la flota: redes, hielo, café. Remordimientos no, que pesan. —J. B.»"},
-	{"p": Vector2(-148, 140), "txt": "«Capitán: el cocinero jura que vio un pato gigante con corona. Suspendan el ron. —La Esperanza»"},
-	{"p": Vector2(84, 40), "txt": "«Los cristales de la gruta repiten lo que les cantas. Llevo una hora con la misma canción. —Lía»"},
-	{"p": Vector2(104, 160), "txt": "«Aquí el sonido tarda en volver. A veces lo que vuelve no es mi voz. —Expedición Fosa, 1994»"},
+	{"p": Vector2(12, 34), "txt": "«Si encuentras esta botella, recíclala por mí. Tiré demasiadas creyendo que el mar se las tragaba sin sentirlo. Perdón. —Un viajero»"},
+	{"p": Vector2(-60, 40), "txt": "«Querido mar: hoy Tomás me enseñó a flotar mirando al cielo. Dijo que si confías en el agua, el agua te sostiene. —Julián, 9 años»"},
+	{"p": Vector2(-160, -96), "txt": "«Los manatíes salen de la cueva cuando toco la armónica en el muelle. Si alguien pregunta, yo no sé nada. —Bruno»"},
+	{"p": Vector2(146, -64), "txt": "«Día 212 en la torre. Conté 212 bolsas a la deriva y ningún barco. Esta noche dejo la luz encendida igual, por si Tomás o Luna buscan la orilla. —Bruno»"},
+	{"p": Vector2(74, -182), "txt": "«Lista de la flota: redes, hielo, café. Dos veces intenté bajar a la fosa por ese canto en el radio y dos veces di media vuelta. —J. B.»"},
+	{"p": Vector2(-148, 140), "txt": "«Diario de La Esperanza: el cocinero jura que vio un pato gigante con corona vigilando el cabo. Suspendan el ron… aunque yo también lo vi. —Contramaestre»"},
+	{"p": Vector2(84, 40), "txt": "«Cuaderno acústico #14: los cristales de la gruta amplifican los 52 Hz como una caja de resonancia. Los antiguos sabían exactamente dónde tallar. —Lía»"},
+	{"p": Vector2(104, 160), "txt": "«Expedición Fosa, 1994: aquí abajo el eco tarda cuatro segundos en volver. Anoche volvió en dos, y tenía melodía. Nadie quiso volver a bajar.»"},
 ]
 
 const CARRERAS := [ # aros: [x, z, metros sobre el fondo] o profundidad fija si es negativa. El primero es la salida

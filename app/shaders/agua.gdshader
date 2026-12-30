@@ -1,6 +1,6 @@
 shader_type spatial;
 // Un solo efecto para todo lo sencillo: cada programa extra alarga la carga en el teléfono.
-// tipo: 0 fondo/cielo, 1 superficie, 2 rayo de luz, 3 plancton, 4 dibujo del mural, 5 sombra, 6 burbuja, 7 sonar/SOS, 8 reflector
+// tipo: 0 fondo/cielo, 1 superficie, 2 rayo de luz, 3 plancton, 4 dibujo del mural, 5 sombra, 6 burbuja, 7 sonar/SOS, 8 reflector, 9 destello de lo que falta por recoger
 render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, shadows_disabled;
 #include "mar.gdshaderinc"
 uniform int tipo = 0;
@@ -55,6 +55,13 @@ void vertex() {
 		wp = q + CAMERA_POSITION_WORLD;
 		p = VIEW_MATRIX * vec4(wp, 1.0);
 		p.xy += VERTEX.xy * (0.5 + fract(o.x * 7.0));
+	}
+	if (tipo == 9) {
+		vec3 o = MODEL_MATRIX[3].xyz; float d = length(o - CAMERA_POSITION_WORLD); float e = length(MODEL_MATRIX[0].xyz);
+		p = VIEW_MATRIX * vec4(o, 1.0); p.z += min(0.7 * e, d * 0.3); // delante de la pieza, para que no la tape su propia malla
+		float lat = pow(0.5 + 0.5 * sin(TIME * 2.4 + o.x * 1.7 + o.z * 2.3), 2.0);
+		p.xy += VERTEX.xy * (0.46 + 0.056 * d) * mix(1.0, 1.4, e - 1.0) * (0.70 + 0.30 * lat);
+		a = (0.60 + 0.40 * lat) * smoothstep(1.4, 3.5, d) * smoothstep(33.0 * e, 24.0 * e, d); wp = o; v = VERTEX; ln = vec3(e, 0.0, 0.0);
 	}
 	POSITION = PROJECTION_MATRIX * p;
 }
@@ -150,6 +157,12 @@ void fragment() {
 	} else if (tipo == 3) {
 		c = vec3(0.85, 1.0, 0.94);
 		al = clamp(1.0 - length(UV - 0.5) * 2.0, 0.0, 1.0) * a * 0.7 * smoothstep(0.05, -0.25, wp.y) * smoothstep(0.20, -0.15, CAMERA_POSITION_WORLD.y);
+	} else if (tipo == 9) { // estrella de cuatro puntas: blanca al centro, dorada en los rayos; coral en los montones
+		vec2 q = abs(UV - 0.5) * 2.0; float r = length(q);
+		float rayo = exp(-q.x * 11.0) * smoothstep(1.0, 0.0, q.y) + exp(-q.y * 11.0) * smoothstep(1.0, 0.0, q.x);
+		float centro = exp(-r * r * 26.0); float halo = exp(-r * r * 5.0) * 0.26 * smoothstep(1.0, 0.7, r);
+		c = mix(mix(vec3(1.0, 0.84, 0.36), vec3(1.0, 0.56, 0.30), step(1.4, ln.x)), vec3(1.0, 0.99, 0.92), clamp(centro + rayo * 0.35, 0.0, 1.0));
+		al = clamp(centro + rayo * 0.62 + halo, 0.0, 1.0) * a;
 	} else if (tipo == 4) {
 		vec3 m_bajo = mix(h, texture(dibujo, UV).rgb, exp(-length(wp - CAMERA_POSITION_WORLD) * 0.013));
 		vec3 m_sup = mix(m_bajo, vec3(0.03, 0.24, 0.38), 0.72);
